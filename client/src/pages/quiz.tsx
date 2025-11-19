@@ -321,8 +321,8 @@ export default function Quiz() {
             options: shuffledOptions.get(shuffledQuestions[currentQuestionIndex].id)?.map(
               index => shuffledQuestions[currentQuestionIndex].options[index]
             ) || [],
-            hasImage: false, // Убрали изображение для всех вопросов
-            imagePath: undefined
+            hasImage: shuffledQuestions[currentQuestionIndex].hasImage,
+            imagePath: shuffledQuestions[currentQuestionIndex].imagePath
           }}
           currentQuestionIndex={currentQuestionIndex}
           totalQuestions={shuffledQuestions.length}

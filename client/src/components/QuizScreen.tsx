@@ -22,11 +22,11 @@ export default function QuizScreen({
   onTimeUp,
 }: QuizScreenProps) {
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
-  const [timeLeft, setTimeLeft] = useState(20);
+  const [timeLeft, setTimeLeft] = useState(15);
 
   useEffect(() => {
     setSelectedAnswer(null);
-    setTimeLeft(20);
+    setTimeLeft(15);
   }, [question.id]);
 
   useEffect(() => {
@@ -73,7 +73,7 @@ export default function QuizScreen({
                   {question.points} {question.points === 1 ? "балл" : "балла"}
                 </Badge>
               </div>
-              <CircularTimer seconds={timeLeft} maxSeconds={20} />
+              <CircularTimer seconds={timeLeft} maxSeconds={15} />
             </div>
 
             <h2 className="text-2xl font-semibold mb-8 leading-relaxed select-none" data-testid="text-question">
