@@ -166,7 +166,7 @@ export const questions: Question[] = [
       "Игроки стоят на столе(NONRP) | 20 минут джаил",
       "О.Р | 30 минут мут"
     ],
-    "correctAnswer": 2,
+    "correctAnswer": 0,
     "points": 2,
     "hasImage": true,
     "imagePath": "/attached_assets/question1.png"
@@ -180,7 +180,7 @@ export const questions: Question[] = [
       "МГ | 10 минут мут",
       "МГ | 20 минут мут"
     ],
-    "correctAnswer": 2,
+    "correctAnswer": 0,
     "points": 2,
     "hasImage": true,
     "imagePath": "/attached_assets/question2.png"
