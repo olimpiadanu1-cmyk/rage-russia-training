@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, timestamp, jsonb, boolean } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -16,3 +16,41 @@ export const insertUserSchema = createInsertSchema(users).pick({
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+
+// Question type for quiz
+export interface Question {
+  id: number;
+  question: string;
+  options: string[];
+  correctAnswer: number;
+  points: number;
+  hasImage?: boolean;
+  imagePath?: string;
+}
+
+// User's answer to a question
+export interface UserAnswer {
+  questionId: number;
+  selectedAnswer: number;
+  isCorrect: boolean;
+}
+
+// IP Whitelist
+export interface IpWhitelist {
+  ip: string;
+  addedAt: string;
+}
+
+// Test Result
+export interface TestResult {
+  ip: string;
+  score: number;
+  maxScore: number;
+  timeSpent: number;
+  completedAt: string;
+  answers: Array<{
+    questionId: number;
+    correct: boolean;
+    timeSpent: number;
+  }>;
+}

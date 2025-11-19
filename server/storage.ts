@@ -1,20 +1,33 @@
-import { type User, type InsertUser } from "@shared/schema";
+import { type User, type InsertUser, type IpWhitelist, type TestResult } from "@shared/schema";
 import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
 
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  
+  // IP Whitelist methods
+  isIpWhitelisted(ip: string): Promise<boolean>;
+  getAllWhitelistedIps(): Promise<IpWhitelist[]>;
+  addIpToWhitelist(ip: string): Promise<IpWhitelist>;
+  removeIpFromWhitelist(ip: string): Promise<void>;
+  
+  // Test Results methods
+  saveTestResult(result: TestResult): Promise<void>;
+  getTestResult(ip: string): Promise<TestResult | undefined>;
+  getAllTestResults(): Promise<TestResult[]>;
+  deleteTestResult(ip: string): Promise<void>;
 }
 
 export class MemStorage implements IStorage {
   private users: Map<string, User>;
+  private ipWhitelist: Map<string, IpWhitelist>;
+  private testResults: Map<string, TestResult>;
 
   constructor() {
     this.users = new Map();
+    this.ipWhitelist = new Map();
+    this.testResults = new Map();
   }
 
   async getUser(id: string): Promise<User | undefined> {
@@ -32,6 +45,43 @@ export class MemStorage implements IStorage {
     const user: User = { ...insertUser, id };
     this.users.set(id, user);
     return user;
+  }
+
+  async isIpWhitelisted(ip: string): Promise<boolean> {
+    return this.ipWhitelist.has(ip);
+  }
+
+  async getAllWhitelistedIps(): Promise<IpWhitelist[]> {
+    return Array.from(this.ipWhitelist.values());
+  }
+
+  async addIpToWhitelist(ip: string): Promise<IpWhitelist> {
+    const whitelistEntry: IpWhitelist = {
+      ip,
+      addedAt: new Date().toISOString(),
+    };
+    this.ipWhitelist.set(ip, whitelistEntry);
+    return whitelistEntry;
+  }
+
+  async removeIpFromWhitelist(ip: string): Promise<void> {
+    this.ipWhitelist.delete(ip);
+  }
+
+  async saveTestResult(result: TestResult): Promise<void> {
+    this.testResults.set(result.ip, result);
+  }
+
+  async getTestResult(ip: string): Promise<TestResult | undefined> {
+    return this.testResults.get(ip);
+  }
+
+  async getAllTestResults(): Promise<TestResult[]> {
+    return Array.from(this.testResults.values());
+  }
+
+  async deleteTestResult(ip: string): Promise<void> {
+    this.testResults.delete(ip);
   }
 }
 
