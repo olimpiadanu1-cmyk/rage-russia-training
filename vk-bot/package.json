@@ -5,7 +5,7 @@
     "description": "VK bot for greeting players and managing IP whitelist",
     "main": "index.ts",
     "scripts": {
-        "dev": "tsx index.ts",
+        "dev": "npx tsx index.ts",
         "build": "tsc",
         "start": "node dist/index.js"
     },
