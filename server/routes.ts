@@ -88,8 +88,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).json({ error: "Access denied" });
     }
 
+    // Find nickname and VK info for this IP
+    const whitelist = await storage.getAllWhitelistedIps();
+    const entry = whitelist.find(w => w.ip === clientIp);
+
     const testResult = {
       ip: clientIp,
+      nickname: entry?.nickname,
+      vkUserId: entry?.vkUserId,
+      vkName: entry?.vkName,
       score,
       maxScore,
       timeSpent,

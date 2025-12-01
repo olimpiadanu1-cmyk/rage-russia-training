@@ -55,9 +55,12 @@ export class MemStorage implements IStorage {
     return Array.from(this.ipWhitelist.values());
   }
 
-  async addIpToWhitelist(ip: string): Promise<IpWhitelist> {
+  async addIpToWhitelist(ip: string, nickname?: string, vkUserId?: string, vkName?: string): Promise<IpWhitelist> {
     const whitelistEntry: IpWhitelist = {
       ip,
+      nickname,
+      vkUserId,
+      vkName,
       addedAt: new Date().toISOString(),
     };
     this.ipWhitelist.set(ip, whitelistEntry);

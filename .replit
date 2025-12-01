@@ -55,6 +55,15 @@ task = "shell.exec"
 args = "npm run dev"
 waitForPort = 5000
 
+[[workflows.workflow]]
+name = "VKBot"
+mode = "sequential"
+author = 37875994
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "cd vk-bot && npm run dev"
+
 [userenv]
 
 [userenv.shared]

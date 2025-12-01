@@ -38,12 +38,18 @@ export interface UserAnswer {
 // IP Whitelist
 export interface IpWhitelist {
   ip: string;
+  nickname?: string;
+  vkUserId?: string;
+  vkName?: string;
   addedAt: string;
 }
 
 // Test Result
 export interface TestResult {
   ip: string;
+  nickname?: string;
+  vkUserId?: string;
+  vkName?: string;
   score: number;
   maxScore: number;
   timeSpent: number;
