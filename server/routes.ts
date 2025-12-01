@@ -6,6 +6,7 @@ import crypto from "crypto";
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const SESSION_SECRET = process.env.SESSION_SECRET || "quiz-app-secret-key-change-in-production";
+const BOT_SECRET = process.env.BOT_SECRET || "admin123";
 
 // Helper to get client IP
 function getClientIp(req: Request): string {
@@ -41,13 +42,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const clientIp = getClientIp(req);
     const isAllowed = await storage.isIpWhitelisted(clientIp);
     const testResult = await storage.getTestResult(clientIp);
-    
+
     res.json({
       allowed: isAllowed,
       ip: clientIp,
       hasCompletedTest: !!testResult,
       testResult: testResult || null,
     });
+  });
+
+  // Bot endpoint to add IP to whitelist
+  app.post("/api/bot/add-ip", async (req, res) => {
+    try {
+      // Check authorization
+      const authHeader = req.headers['authorization'];
+      const token = authHeader?.replace('Bearer ', '');
+
+      if (!token || token !== BOT_SECRET) {
+        return res.status(401).json({ success: false, error: "Unauthorized" });
+      }
+
+      const { ip, nickname, vkUserId, vkName } = req.body;
+
+      if (!ip || typeof ip !== 'string') {
+        return res.status(400).json({ success: false, error: "Invalid IP address" });
+      }
+
+      // Add IP to whitelist
+      await storage.addIpToWhitelist(ip, nickname, vkUserId, vkName);
+
+      res.json({ success: true, ip });
+      console.log(`🤖 Bot added IP to whitelist: ${ip} (Nickname: ${nickname}, VK: ${vkName})`);
+    } catch (error) {
+      console.error('Error in bot add-ip endpoint:', error);
+      res.status(500).json({ success: false, error: "Internal server error" });
+    }
   });
 
   // Submit test result
@@ -69,6 +98,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     };
 
     await storage.saveTestResult(testResult);
+
+    // Notify bot about test result
+    try {
+      // Find nickname and VK info for this IP
+      const whitelist = await storage.getAllWhitelistedIps();
+      const entry = whitelist.find(w => w.ip === clientIp);
+
+      // Send notification to bot
+      // We use fetch here to avoid adding axios dependency to server if possible, 
+      // or we can use the global fetch available in Node 18+
+      await fetch(`http://localhost:${process.env.BOT_PORT || 5001}/internal/notify-result`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          nickname: entry?.nickname,
+          vkUserId: entry?.vkUserId,
+          vkName: entry?.vkName,
+          ip: clientIp,
+          result: { score, maxScore, timeSpent }
+        })
+      });
+    } catch (error) {
+      console.error('Failed to notify bot about test result:', error);
+      // Don't fail the request if notification fails
+    }
+
     res.json({ success: true });
   });
 
@@ -83,8 +138,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (attempts.count >= MAX_AUTH_ATTEMPTS) {
         const timeSinceLastAttempt = Date.now() - attempts.lastAttempt;
         if (timeSinceLastAttempt < AUTH_TIMEOUT) {
-          return res.status(429).json({ 
-            error: "Too many authentication attempts. Please try again later." 
+          return res.status(429).json({
+            error: "Too many authentication attempts. Please try again later."
           });
         } else {
           authAttempts.delete(clientIp);
@@ -95,11 +150,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (password === ADMIN_PASSWORD) {
       // Generate CSRF token
       const csrfToken = crypto.randomBytes(32).toString('hex');
-      
+
       // Store in session
       (req.session as any).isAdmin = true;
       (req.session as any).csrfToken = csrfToken;
-      
+
       authAttempts.delete(clientIp);
       res.json({ authenticated: true, csrfToken });
     } else {
@@ -131,7 +186,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!(req.session as any).isAdmin) {
       return res.status(401).json({ error: "Not authenticated" });
     }
-    
+
     // Check CSRF token for state-changing operations
     if (['POST', 'PUT', 'DELETE'].includes(req.method)) {
       const csrfToken = req.headers['x-csrf-token'];
@@ -139,7 +194,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(403).json({ error: "Invalid CSRF token" });
       }
     }
-    
+
     next();
   };
 
@@ -165,7 +220,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Add IP to whitelist (admin only)
   app.post("/api/admin/whitelist", requireAdmin, async (req, res) => {
     const { ip } = req.body;
-    
+
     if (!ip || typeof ip !== 'string') {
       return res.status(400).send("Invalid IP address");
     }
