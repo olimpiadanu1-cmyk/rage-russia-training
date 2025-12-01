@@ -22,25 +22,84 @@ export default function QuizScreen({
   onTimeUp,
 }: QuizScreenProps) {
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
-  const [timeLeft, setTimeLeft] = useState(15);
+  const [timeLeft, setTimeLeft] = useState(20);
 
+  // Handle tab visibility changes and timer
+  useEffect(() => {
+    let timer: NodeJS.Timeout | null = null;
+    let hiddenTime: number | null = null;
+    let isTimeUpCalled = false;
+    const VISIBILITY_CHANGE = 'visibilitychange';
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        // Tab was hidden, store the current time
+        hiddenTime = Date.now();
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      } else if (hiddenTime) {
+        // Tab is visible again, calculate time spent hidden
+        const timeSpentHidden = Date.now() - hiddenTime;
+        const secondsSpentHidden = Math.floor(timeSpentHidden / 1000);
+
+        // Update time left, but don't go below 0
+        setTimeLeft(prev => {
+          const newTime = Math.max(0, prev - secondsSpentHidden);
+          if (newTime === 0 && !isTimeUpCalled) {
+            isTimeUpCalled = true;
+            // Use setTimeout to ensure this runs after the state update
+            setTimeout(() => onTimeUp(), 0);
+          }
+          return newTime;
+        });
+
+        hiddenTime = null;
+      }
+    };
+
+    document.addEventListener(VISIBILITY_CHANGE, handleVisibilityChange);
+
+    // Start the initial timer
+    if (timeLeft > 0) {
+      timer = setTimeout(() => {
+        setTimeLeft(prev => {
+          if (prev <= 1) {  // If time is about to run out
+            if (!isTimeUpCalled) {
+              isTimeUpCalled = true;
+              // Use setTimeout to ensure this runs after the state update
+              setTimeout(() => onTimeUp(), 0);
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    } else if (!isTimeUpCalled) {
+      isTimeUpCalled = true;
+      // Use setTimeout to ensure this runs after the state update
+      setTimeout(() => onTimeUp(), 0);
+    }
+
+    // Cleanup
+    return () => {
+      document.removeEventListener(VISIBILITY_CHANGE, handleVisibilityChange);
+      if (timer) clearTimeout(timer);
+    };
+  }, [timeLeft]);  // Removed onTimeUp from dependencies to prevent unnecessary re-renders
+
+  // Reset timer and selection when question changes
   useEffect(() => {
     setSelectedAnswer(null);
     setTimeLeft(15);
+    // Force a re-render to ensure the timer starts fresh
+    const timer = setTimeout(() => {
+      setTimeLeft(15);
+    }, 10);
+
+    return () => clearTimeout(timer);
   }, [question.id]);
-
-  useEffect(() => {
-    if (timeLeft === 0) {
-      onTimeUp();
-      return;
-    }
-
-    const timer = setInterval(() => {
-      setTimeLeft((prev) => prev - 1);
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [timeLeft, onTimeUp]);
 
   const handleSelectAnswer = (index: number) => {
     setSelectedAnswer(index);
@@ -58,7 +117,7 @@ export default function QuizScreen({
     <div className="min-h-screen flex flex-col items-center justify-center p-8 bg-background">
       <div className="w-full max-w-4xl space-y-6">
         <ProgressBar current={currentQuestionIndex + 1} total={totalQuestions} />
-        
+
         <Card>
           <CardContent className="p-8">
             <div className="flex items-start justify-between gap-6 mb-8">
@@ -73,7 +132,7 @@ export default function QuizScreen({
                   {question.points} {question.points === 1 ? "балл" : "балла"}
                 </Badge>
               </div>
-              <CircularTimer seconds={timeLeft} maxSeconds={15} />
+              <CircularTimer seconds={timeLeft} maxSeconds={20} />
             </div>
 
             <h2 className="text-2xl font-semibold mb-8 leading-relaxed select-none" data-testid="text-question">

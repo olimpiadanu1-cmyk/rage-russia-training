@@ -158,34 +158,6 @@ export const questions: Question[] = [
     "points": 1
   },
   {
-    "id": 14,
-    "question": "Что не так на фото ниже и какое наказание будет?",
-    "options": [
-      "О.Р | 60 минут мут",
-      "ДМ | 30 минут джаил",
-      "Игроки стоят на столе(NONRP) | 20 минут джаил",
-      "О.Р | 30 минут мут"
-    ],
-    "correctAnswer": 0,
-    "points": 2,
-    "hasImage": true,
-    "imagePath": "/attached_assets/question1.png"
-  },
-  {
-    "id": 15,
-    "question": "Что не так на фото ниже и какое наказание будет?",
-    "options": [
-      "О.И | 30 минут мут",
-      "ДМ | 30 минут джаил",
-      "МГ | 10 минут мут",
-      "МГ | 20 минут мут"
-    ],
-    "correctAnswer": 0,
-    "points": 2,
-    "hasImage": true,
-    "imagePath": "/attached_assets/question2.png"
-  },
-  {
     "id": 16,
     "question": "Наказание за монополию бизнесов?",
     "options": [
@@ -1039,7 +1011,7 @@ export const questions: Question[] = [
   },
   {
     "id": 87,
-    "question": "Что такое CK?",
+    "question": "Что такое Character Kill?",
     "options": [
       "RP убийство персонажа",
       "Убийство на спавне",

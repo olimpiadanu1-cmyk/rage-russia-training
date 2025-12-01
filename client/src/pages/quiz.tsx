@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import WelcomeScreen from "@/components/WelcomeScreen";
 import QuizScreen from "@/components/QuizScreen";
 import ResultsScreen from "@/components/ResultsScreen";
@@ -31,18 +31,18 @@ export default function Quiz() {
   const [answerTimes, setAnswerTimes] = useState<number[]>([]);
   const [shuffledQuestions, setShuffledQuestions] = useState<Question[]>([]);
   const [shuffledOptions, setShuffledOptions] = useState<Map<number, number[]>>(new Map());
-  
+
   const queryClient = useQueryClient();
 
   // Initialize shuffled questions and options
   useEffect(() => {
     const allQuestions = getRandomQuestions(110);
-    
+
     // Take 15 random questions from all questions
     const randomQuestions = shuffleArray(allQuestions).slice(0, 15);
-    
+
     setShuffledQuestions(randomQuestions);
-    
+
     const newShuffledOptions = new Map<number, number[]>();
     randomQuestions.forEach((question) => {
       const optionIndices = Array.from({ length: question.options.length }, (_, i) => i);
@@ -56,7 +56,7 @@ export default function Quiz() {
   useEffect(() => {
     if (shuffledQuestions.length > 0) {
       const updatedQuestions = [...shuffledQuestions];
-      
+
       // 13-й вопрос (индекс 12)
       if (updatedQuestions.length > 12) {
         updatedQuestions[12] = {
@@ -64,7 +64,7 @@ export default function Quiz() {
           points: 2 // 2 балла за 13-й вопрос
         };
       }
-      
+
       // 14-й вопрос (индекс 13)
       if (updatedQuestions.length > 13) {
         updatedQuestions[13] = {
@@ -72,7 +72,7 @@ export default function Quiz() {
           points: 2
         };
       }
-      
+
       // 15-й вопрос (индекс 14)
       if (updatedQuestions.length > 14) {
         updatedQuestions[14] = {
@@ -80,7 +80,7 @@ export default function Quiz() {
           points: 2
         };
       }
-      
+
       setShuffledQuestions(updatedQuestions);
     }
   }, [shuffledQuestions.length]);
@@ -119,11 +119,11 @@ export default function Quiz() {
         },
         body: JSON.stringify(data),
       });
-      
+
       if (!response.ok) {
         throw new Error('Failed to submit test result');
       }
-      
+
       return response.json();
     },
     onSuccess: () => {
@@ -146,24 +146,21 @@ export default function Quiz() {
 
   // Handle tab switching and window focus
   const handleBlur = useCallback(() => {
-    if (state === "quiz") {
-      handleTimeUp();
-    }
-  }, [state]);
+    // We don't need to do anything on blur anymore
+    // as the QuizScreen component handles tab switching internally
+  }, []);
 
   const handleFocus = useCallback(() => {
-    // User returned to tab - check if they were in quiz
-    if (state === "quiz") {
-      handleTimeUp();
-    }
-  }, [state]);
+    // We don't need to do anything on focus anymore
+    // as the QuizScreen component handles tab switching internally
+  }, []);
 
   useEffect(() => {
     document.addEventListener("visibilitychange", handleTabVisibilityChange);
     window.addEventListener("blur", handleBlur);
     window.addEventListener("focus", handleFocus);
     document.addEventListener("keydown", handleKeyDown);
-    
+
     return () => {
       document.removeEventListener("visibilitychange", handleTabVisibilityChange);
       window.removeEventListener("blur", handleBlur);
@@ -188,7 +185,7 @@ export default function Quiz() {
     setTestStartTime(Date.now());
     setQuestionStartTime(Date.now());
     setAnswerTimes([]);
-    
+
     // Enter fullscreen mode
     const doc = document.documentElement;
     if (doc.requestFullscreen) {
@@ -202,29 +199,29 @@ export default function Quiz() {
 
   const handleAnswer = (selectedAnswerIndex: number) => {
     if (!questionStartTime || !testStartTime) return;
-    
+
     const questionTime = Math.floor((Date.now() - questionStartTime) / 1000);
     const totalTime = Math.floor((Date.now() - testStartTime) / 1000);
-    
+
     const currentQuestion = shuffledQuestions[currentQuestionIndex];
     const shuffledIndices = shuffledOptions.get(currentQuestion.id) || [];
     const originalAnswerIndex = shuffledIndices[selectedAnswerIndex];
     const isCorrect = originalAnswerIndex === currentQuestion.correctAnswer;
-    
+
     const newAnswer: UserAnswer = {
       questionId: currentQuestion.id,
       selectedAnswer: originalAnswerIndex, // Store original answer index
       isCorrect,
     };
-    
+
     const newAnswers = [...userAnswers, newAnswer];
     const newAnswerTimes = [...answerTimes, questionTime];
     setUserAnswers(newAnswers);
     setAnswerTimes(newAnswerTimes);
-    
+
     const newScore = score + (isCorrect ? currentQuestion.points : 0);
     setScore(newScore);
-    
+
     if (currentQuestionIndex + 1 < shuffledQuestions.length) {
       setCurrentQuestionIndex(currentQuestionIndex + 1);
       setQuestionStartTime(Date.now());
@@ -244,44 +241,72 @@ export default function Quiz() {
           timeSpent: questionTime,
         }],
       };
-      
+
       submitTestResult.mutate(resultData);
       setState("results");
     }
   };
 
-  const handleTimeUp = () => {
-    const now = Date.now();
-    const questionTime = questionStartTime ? Math.floor((now - questionStartTime) / 1000) : 0;
-    
-    const currentQuestion = shuffledQuestions[currentQuestionIndex];
-    const totalTime = testStartTime ? Math.floor((now - testStartTime) / 1000) : 0;
-    
-    const resultData = {
-      score,
-      maxScore: shuffledQuestions.reduce((sum, q) => sum + q.points, 0),
-      timeSpent: totalTime,
-      answers: [...userAnswers.map((ua, index) => ({
-        questionId: ua.questionId,
-        correct: ua.isCorrect,
-        timeSpent: answerTimes[index] || 0
-      })), {
+  const timeUpProcessed = useRef(false);
+
+  const handleTimeUp = useCallback(() => {
+    setQuestionStartTime(prevTime => {
+      if (!prevTime || timeUpProcessed.current) return null; // Already processed
+      timeUpProcessed.current = true;
+
+      const now = Date.now();
+      const questionTime = Math.floor((now - prevTime) / 1000);
+      const totalTime = testStartTime ? Math.floor((now - testStartTime) / 1000) : 0;
+
+      // Record the unanswered question as incorrect
+      const currentQuestion = shuffledQuestions[currentQuestionIndex];
+      const newAnswer: UserAnswer = {
         questionId: currentQuestion.id,
-        correct: false,
-        timeSpent: questionTime,
-      }],
-    };
-    
-    submitTestResult.mutate(resultData);
-    setState("results");
-  };
+        selectedAnswer: -1, // No answer selected
+        isCorrect: false,
+      };
+
+      const newAnswers = [...userAnswers, newAnswer];
+      const newAnswerTimes = [...answerTimes, questionTime];
+
+      // Update state in a single batch
+      setUserAnswers(newAnswers);
+      setAnswerTimes(newAnswerTimes);
+
+      // Move to next question or finish test if it was the last question
+      if (currentQuestionIndex + 1 < shuffledQuestions.length) {
+        timeUpProcessed.current = false; // Reset the flag for the next question
+        setTimeout(() => {
+          setCurrentQuestionIndex(currentQuestionIndex + 1);
+          setQuestionStartTime(Date.now());
+        }, 0);
+      } else {
+        // Test completed
+        const resultData = {
+          score,
+          maxScore: shuffledQuestions.reduce((sum, q) => sum + q.points, 0),
+          timeSpent: totalTime,
+          answers: newAnswers.map((ua, index) => ({
+            questionId: ua.questionId,
+            correct: ua.isCorrect,
+            timeSpent: newAnswerTimes[index] || 0
+          }))
+        };
+
+        submitTestResult.mutate(resultData);
+        setState("results");
+      }
+
+      return null; // Mark as processed
+    });
+  }, [currentQuestionIndex, userAnswers, answerTimes, score, testStartTime, shuffledQuestions, submitTestResult]);
 
   const handleRestart = () => {
     // Don't allow restart if test is already completed
     if (accessCheck?.hasCompletedTest) {
       return;
     }
-    
+
     setState("welcome");
     setCurrentQuestionIndex(0);
     setUserAnswers([]);
@@ -313,7 +338,7 @@ export default function Quiz() {
   return (
     <>
       {state === "welcome" && <WelcomeScreen onStart={handleStart} />}
-      
+
       {state === "quiz" && (
         <QuizScreen
           question={{
@@ -321,8 +346,8 @@ export default function Quiz() {
             options: shuffledOptions.get(shuffledQuestions[currentQuestionIndex].id)?.map(
               index => shuffledQuestions[currentQuestionIndex].options[index]
             ) || [],
-            hasImage: shuffledQuestions[currentQuestionIndex].hasImage,
-            imagePath: shuffledQuestions[currentQuestionIndex].imagePath
+            hasImage: false, // Убрали изображение для всех вопросов
+            imagePath: undefined
           }}
           currentQuestionIndex={currentQuestionIndex}
           totalQuestions={shuffledQuestions.length}
@@ -330,7 +355,7 @@ export default function Quiz() {
           onTimeUp={handleTimeUp}
         />
       )}
-      
+
       {state === "results" && (
         <ResultsScreen
           score={score}
@@ -339,7 +364,7 @@ export default function Quiz() {
           userAnswers={userAnswers}
         />
       )}
-      
+
       <TabExitModal open={state === "tabExit"} />
       <AdminPanel open={showAdminPanel} onClose={() => setShowAdminPanel(false)} />
     </>

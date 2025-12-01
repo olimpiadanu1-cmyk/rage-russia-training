@@ -1,4 +1,10 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Clock, AlertTriangle, Trophy } from "lucide-react";
 
@@ -11,7 +17,7 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
     {
       icon: Clock,
       title: "15 вопросов",
-      description: "На каждый вопрос отводится 20 секунд",
+      description: "На каждый вопрос отводится 15 секунд",
     },
     {
       icon: AlertTriangle,
@@ -21,7 +27,8 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
     {
       icon: Trophy,
       title: "Система оценок",
-      description: "12 вопросов по 1 баллу и 3 вопроса по 2 балла (максимум 18 баллов)",
+      description:
+        "12 вопросов по 1 баллу и 3 вопроса по 2 балла (максимум 18 баллов)",
     },
   ];
 
@@ -29,7 +36,9 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
     <div className="min-h-screen flex items-center justify-center p-8 bg-background">
       <Card className="w-full max-w-2xl">
         <CardHeader className="text-center pb-4">
-          <CardTitle className="text-3xl font-semibold">Правила теста</CardTitle>
+          <CardTitle className="text-3xl font-semibold">
+            Правила теста
+          </CardTitle>
           <CardDescription className="text-base mt-2">
             Внимательно прочитайте правила перед началом теста
           </CardDescription>
@@ -46,7 +55,7 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
               </div>
             </div>
           ))}
-          <Button 
+          <Button
             onClick={onStart}
             size="lg"
             className="w-full mt-6"
