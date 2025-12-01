@@ -54,3 +54,9 @@ author = "agent"
 task = "shell.exec"
 args = "npm run dev"
 waitForPort = 5000
+
+[userenv]
+
+[userenv.shared]
+VK_GROUP_ID = "233755074"
+BOT_SECRET = "admin123"
