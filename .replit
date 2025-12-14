@@ -64,8 +64,17 @@ author = 37875994
 task = "shell.exec"
 args = "cd vk-bot && npm run dev"
 
+[[workflows.workflow]]
+name = "npm run install"
+mode = "sequential"
+author = 30125984
+
+[[workflows.workflow.tasks]]
+task = "shell.exec"
+args = "cd vk-bot && npm install"
+
 [userenv]
 
 [userenv.shared]
-VK_GROUP_ID = "233755074"
+VK_GROUP_ID = "234378142"
 BOT_SECRET = "admin123"

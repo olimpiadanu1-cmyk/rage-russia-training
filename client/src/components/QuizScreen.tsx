@@ -22,72 +22,40 @@ export default function QuizScreen({
   onTimeUp,
 }: QuizScreenProps) {
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
-  const [timeLeft, setTimeLeft] = useState(20);
+  const [timeLeft, setTimeLeft] = useState(15);
 
-  // Handle tab visibility changes and timer
+  // Handle tab visibility changes
   useEffect(() => {
-    let timer: NodeJS.Timeout | null = null;
-    let hiddenTime: number | null = null;
-    let isTimeUpCalled = false;
-    const VISIBILITY_CHANGE = 'visibilitychange';
-
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        // Tab was hidden, store the current time
-        hiddenTime = Date.now();
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
-      } else if (hiddenTime) {
-        // Tab is visible again, calculate time spent hidden
-        const timeSpentHidden = Date.now() - hiddenTime;
-        const secondsSpentHidden = Math.floor(timeSpentHidden / 1000);
-
-        // Update time left, but don't go below 0
-        setTimeLeft(prev => {
-          const newTime = Math.max(0, prev - secondsSpentHidden);
-          if (newTime === 0 && !isTimeUpCalled) {
-            isTimeUpCalled = true;
-            // Use setTimeout to ensure this runs after the state update
-            setTimeout(() => onTimeUp(), 0);
-          }
-          return newTime;
-        });
-
-        hiddenTime = null;
+        // Tab was hidden, immediately finish the test
+        onTimeUp();
       }
     };
 
-    document.addEventListener(VISIBILITY_CHANGE, handleVisibilityChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
-    // Start the initial timer
+    // Timer logic
+    let timer: NodeJS.Timeout;
     if (timeLeft > 0) {
       timer = setTimeout(() => {
         setTimeLeft(prev => {
-          if (prev <= 1) {  // If time is about to run out
-            if (!isTimeUpCalled) {
-              isTimeUpCalled = true;
-              // Use setTimeout to ensure this runs after the state update
-              setTimeout(() => onTimeUp(), 0);
-            }
+          if (prev <= 1) {
+            onTimeUp();
             return 0;
           }
           return prev - 1;
         });
       }, 1000);
-    } else if (!isTimeUpCalled) {
-      isTimeUpCalled = true;
-      // Use setTimeout to ensure this runs after the state update
-      setTimeout(() => onTimeUp(), 0);
+    } else {
+      onTimeUp();
     }
 
-    // Cleanup
     return () => {
-      document.removeEventListener(VISIBILITY_CHANGE, handleVisibilityChange);
-      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      clearTimeout(timer);
     };
-  }, [timeLeft]);  // Removed onTimeUp from dependencies to prevent unnecessary re-renders
+  }, [timeLeft, onTimeUp]);
 
   // Reset timer and selection when question changes
   useEffect(() => {
@@ -125,14 +93,14 @@ export default function QuizScreen({
                 <Badge variant="secondary" data-testid={`badge-question-${currentQuestionIndex + 1}`}>
                   Вопрос {currentQuestionIndex + 1}
                 </Badge>
-                <Badge 
+                <Badge
                   variant={question.points === 2 ? "default" : "outline"}
                   data-testid={`badge-points-${question.points}`}
                 >
                   {question.points} {question.points === 1 ? "балл" : "балла"}
                 </Badge>
               </div>
-              <CircularTimer seconds={timeLeft} maxSeconds={20} />
+              <CircularTimer seconds={timeLeft} maxSeconds={15} />
             </div>
 
             <h2 className="text-2xl font-semibold mb-8 leading-relaxed select-none" data-testid="text-question">
@@ -141,9 +109,9 @@ export default function QuizScreen({
 
             {question.hasImage && question.imagePath && (
               <div className="mb-8 flex justify-center">
-                <img 
-                  src={question.imagePath} 
-                  alt="Question image" 
+                <img
+                  src={question.imagePath}
+                  alt="Question image"
                   className="max-w-full max-h-64 rounded-lg shadow-lg object-contain"
                 />
               </div>

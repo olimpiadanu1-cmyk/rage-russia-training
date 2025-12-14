@@ -39,7 +39,7 @@ export interface UserAnswer {
 export interface IpWhitelist {
   ip: string;
   nickname?: string;
-  vkUserId?: string;
+  vkUserId?: number;
   vkName?: string;
   addedAt: string;
 }
@@ -47,9 +47,6 @@ export interface IpWhitelist {
 // Test Result
 export interface TestResult {
   ip: string;
-  nickname?: string;
-  vkUserId?: string;
-  vkName?: string;
   score: number;
   maxScore: number;
   timeSpent: number;

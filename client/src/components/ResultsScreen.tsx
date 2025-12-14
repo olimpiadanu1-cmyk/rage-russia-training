@@ -57,7 +57,7 @@ export default function ResultsScreen({
               {questions.map((question, index) => {
                 const userAnswer = userAnswers[index];
                 const isCorrect = userAnswer?.isCorrect;
-                
+
                 return (
                   <AccordionItem key={question.id} value={`item-${index}`}>
                     <AccordionTrigger className="hover:no-underline">
@@ -69,14 +69,19 @@ export default function ResultsScreen({
                         )}
                         <span className="flex-1">Вопрос {index + 1}</span>
                         <Badge variant={isCorrect ? "default" : "destructive"}>
-                          {isCorrect ? `+${question.points}` : "0"} {question.points === 1 ? "балл" : "балла"}
+                          {isCorrect ? `+${question.points}` : "0"} {(() => {
+                            const points = isCorrect ? question.points : 0;
+                            if (points === 1) return "балл";
+                            if (points >= 2 && points <= 4) return "балла";
+                            return "баллов";
+                          })()}
                         </Badge>
                       </div>
                     </AccordionTrigger>
                     <AccordionContent>
                       <div className="space-y-4 pt-2">
                         <p className="font-medium select-none">{question.question}</p>
-                        
+
                         {!isCorrect && userAnswer && (
                           <div className="space-y-2">
                             <div className="flex items-start gap-2 text-red-600">
@@ -95,7 +100,7 @@ export default function ResultsScreen({
                             </div>
                           </div>
                         )}
-                        
+
                         {isCorrect && (
                           <div className="flex items-start gap-2 text-green-600">
                             <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" />

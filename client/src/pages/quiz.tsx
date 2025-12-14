@@ -5,11 +5,14 @@ import ResultsScreen from "@/components/ResultsScreen";
 import TabExitModal from "@/components/TabExitModal";
 import AdminPanel from "@/components/AdminPanel";
 import AccessDenied from "@/components/AccessDenied";
-import { questions, getRandomQuestions } from "@/data/questions";
+import TestSelectionScreen from "@/components/TestSelectionScreen";
+import { questions as adminQuestions, getRandomQuestions } from "@/data/questions";
 import type { UserAnswer, Question } from "@shared/schema";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/hooks/use-toast";
 
-type QuizState = "welcome" | "quiz" | "results" | "tabExit";
+type QuizState = "selection" | "welcome" | "quiz" | "results" | "tabExit";
+type QuizType = "admin" | "watcher" | "leader" | null;
 
 const shuffleArray = <T,>(array: T[]): T[] => {
   const shuffled = [...array];
@@ -21,7 +24,8 @@ const shuffleArray = <T,>(array: T[]): T[] => {
 };
 
 export default function Quiz() {
-  const [state, setState] = useState<QuizState>("welcome");
+  const [quizType, setQuizType] = useState<QuizType>(null);
+  const [state, setState] = useState<QuizState>("selection");
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<UserAnswer[]>([]);
   const [score, setScore] = useState(0);
@@ -31,30 +35,90 @@ export default function Quiz() {
   const [answerTimes, setAnswerTimes] = useState<number[]>([]);
   const [shuffledQuestions, setShuffledQuestions] = useState<Question[]>([]);
   const [shuffledOptions, setShuffledOptions] = useState<Map<number, number[]>>(new Map());
+  const { toast } = useToast();
 
   const queryClient = useQueryClient();
 
-  // Initialize shuffled questions and options
+  // Fetch leader questions
+  const { data: leaderQuestions } = useQuery<Question[]>({
+    queryKey: ["/api/leader-questions"],
+    enabled: quizType === "leader",
+  });
+
+  // Fetch watcher questions - start loading when type is selected
+  const { data: watcherQuestions, isLoading: watcherLoading } = useQuery<Question[]>({
+    queryKey: ["/api/watcher-questions"],
+    enabled: quizType === "watcher",
+    staleTime: Infinity,
+  });
+
+  // Initialize questions based on quiz type
   useEffect(() => {
-    const allQuestions = getRandomQuestions(110);
+    if (quizType === "admin") {
+      const allQuestions = getRandomQuestions(110);
+      const randomQuestions = shuffleArray(allQuestions).slice(0, 15);
+      setShuffledQuestions(randomQuestions);
 
-    // Take 15 random questions from all questions
-    const randomQuestions = shuffleArray(allQuestions).slice(0, 15);
+      const newShuffledOptions = new Map<number, number[]>();
+      randomQuestions.forEach((question) => {
+        const optionIndices = Array.from({ length: question.options.length }, (_, i) => i);
+        const shuffledIndices = shuffleArray(optionIndices);
+        newShuffledOptions.set(question.id, shuffledIndices);
+      });
+      setShuffledOptions(newShuffledOptions);
+    } else if (quizType === "leader" && leaderQuestions) {
+      // Leader Test: 30 questions, Max score 40
+      // 10 questions worth 2 points, 20 questions worth 1 point
 
-    setShuffledQuestions(randomQuestions);
+      const randomQuestions = shuffleArray(leaderQuestions).slice(0, 30);
 
-    const newShuffledOptions = new Map<number, number[]>();
-    randomQuestions.forEach((question) => {
-      const optionIndices = Array.from({ length: question.options.length }, (_, i) => i);
-      const shuffledIndices = shuffleArray(optionIndices);
-      newShuffledOptions.set(question.id, shuffledIndices);
-    });
-    setShuffledOptions(newShuffledOptions);
-  }, []);
+      // Assign points: first 10 get 2 points, rest get 1 point
+      // Since they are already shuffled, we can just take the first 10
+      const questionsWithPoints = randomQuestions.map((q, index) => ({
+        ...q,
+        points: index < 10 ? 2 : 1
+      }));
 
-  // Set points for questions 13, 14 and 15
+      // Shuffle again so the 2-point questions aren't always at the start
+      const finalQuestions = shuffleArray(questionsWithPoints);
+
+      setShuffledQuestions(finalQuestions);
+
+      const newShuffledOptions = new Map<number, number[]>();
+      finalQuestions.forEach((question) => {
+        const optionIndices = Array.from({ length: question.options.length }, (_, i) => i);
+        const shuffledIndices = shuffleArray(optionIndices);
+        newShuffledOptions.set(question.id, shuffledIndices);
+      });
+      setShuffledOptions(newShuffledOptions);
+    } else if (quizType === "watcher" && watcherQuestions && watcherQuestions.length > 0) {
+      // Watcher Test: 30 questions, Max score 40
+      // 20 questions worth 1 point, 10 questions worth 2 points
+      const randomQuestions = shuffleArray([...watcherQuestions]).slice(0, 30);
+
+      // Assign points: first 10 get 2 points, rest get 1 point
+      const questionsWithPoints = randomQuestions.map((q, index) => ({
+        ...q,
+        points: index < 10 ? 2 : 1
+      }));
+
+      // Shuffle again so 2-point questions aren't always at start
+      const finalQuestions = shuffleArray(questionsWithPoints);
+      setShuffledQuestions(finalQuestions);
+
+      const newShuffledOptions = new Map<number, number[]>();
+      finalQuestions.forEach((question) => {
+        const optionIndices = Array.from({ length: question.options.length }, (_, i) => i);
+        const shuffledIndices = shuffleArray(optionIndices);
+        newShuffledOptions.set(question.id, shuffledIndices);
+      });
+      setShuffledOptions(newShuffledOptions);
+    }
+  }, [quizType, leaderQuestions, watcherQuestions]);
+
+  // Set points for questions 13, 14 and 15 (Only for Admin Test)
   useEffect(() => {
-    if (shuffledQuestions.length > 0) {
+    if (quizType === "admin" && shuffledQuestions.length > 0) {
       const updatedQuestions = [...shuffledQuestions];
 
       // 13-й вопрос (индекс 12)
@@ -83,11 +147,13 @@ export default function Quiz() {
 
       setShuffledQuestions(updatedQuestions);
     }
-  }, [shuffledQuestions.length]);
+  }, [shuffledQuestions.length, quizType]);
 
-  const { data: accessCheck, isLoading } = useQuery<{ 
-    allowed: boolean; 
-    ip: string; 
+  const { data: accessCheck, isLoading } = useQuery<{
+    allowed: boolean;
+    testTypeAllowed?: boolean;
+    allowedTests?: string[];
+    ip: string;
     hasCompletedTest: boolean;
     testResult?: {
       score: number;
@@ -95,7 +161,7 @@ export default function Quiz() {
       timeSpent: number;
       completedAt: string;
     }
-  }>({ 
+  }>({
     queryKey: ["/api/check-access"],
     refetchInterval: false,
     retry: false,
@@ -106,6 +172,7 @@ export default function Quiz() {
       score: number;
       maxScore: number;
       timeSpent: number;
+      quizType?: string;
       answers: Array<{
         questionId: number;
         correct: boolean;
@@ -128,8 +195,74 @@ export default function Quiz() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/check-access"] });
+      localStorage.removeItem('quiz_progress'); // Clear progress on success
     }
   });
+
+  // Save progress to localStorage
+  useEffect(() => {
+    if (state === 'quiz' && shuffledQuestions.length > 0) {
+      const progress = {
+        quizType,
+        questions: shuffledQuestions,
+        options: Array.from(shuffledOptions.entries()),
+        currentQuestionIndex,
+        userAnswers,
+        score,
+        testStartTime,
+        answerTimes
+      };
+      localStorage.setItem('quiz_progress', JSON.stringify(progress));
+    }
+  }, [state, quizType, shuffledQuestions, shuffledOptions, currentQuestionIndex, userAnswers, score, testStartTime, answerTimes]);
+
+  // Recover progress or finish interrupted test on mount
+  useEffect(() => {
+    const savedProgress = localStorage.getItem('quiz_progress');
+    if (savedProgress) {
+      try {
+        const progress = JSON.parse(savedProgress);
+
+        // If we have saved progress, it means the user refreshed or closed the tab during a test.
+        // We should treat this as a finished test and submit the result.
+
+        // Restore necessary state to show results
+        setShuffledQuestions(progress.questions);
+        setUserAnswers(progress.userAnswers);
+        setScore(progress.score);
+
+        const totalTime = progress.testStartTime ? Math.floor((Date.now() - progress.testStartTime) / 1000) : 0;
+
+        const resultData = {
+          score: progress.score,
+          maxScore: progress.questions.reduce((sum: number, q: Question) => sum + q.points, 0),
+          timeSpent: totalTime,
+          quizType: progress.quizType,
+          answers: progress.userAnswers.map((ua: UserAnswer, index: number) => ({
+            questionId: ua.questionId,
+            correct: ua.isCorrect,
+            timeSpent: progress.answerTimes[index] || 0
+          }))
+        };
+
+        submitTestResult.mutate(resultData);
+
+        // Save details for results screen
+        localStorage.setItem('quiz_result_details', JSON.stringify({
+          questions: progress.questions,
+          userAnswers: progress.userAnswers,
+          score: progress.score
+        }));
+
+        setState("results");
+        localStorage.removeItem('quiz_progress'); // Clear after recovery/submission
+
+      } catch (e) {
+        console.error("Failed to parse saved progress", e);
+        localStorage.removeItem('quiz_progress');
+      }
+    }
+  }, []);
 
   const handleTabVisibilityChange = useCallback(() => {
     if (document.hidden && state === "quiz") {
@@ -174,8 +307,45 @@ export default function Quiz() {
     if (accessCheck?.hasCompletedTest && accessCheck.testResult) {
       setState("results");
       setScore(accessCheck.testResult.score);
+
+      // Try to load detailed results from localStorage
+      const savedDetails = localStorage.getItem('quiz_result_details');
+      if (savedDetails) {
+        try {
+          const details = JSON.parse(savedDetails);
+          setShuffledQuestions(details.questions);
+          setUserAnswers(details.userAnswers);
+        } catch (e) {
+          console.error("Failed to parse saved result details", e);
+        }
+      }
     }
   }, [accessCheck]);
+
+  const handleTestSelect = (type: Exclude<QuizType, null>) => {
+
+    // Проверяем, есть ли доступ к выбранному тесту
+    const allowedTests = accessCheck?.allowedTests || [];
+    // Если массив пустой - значит IP добавлен до реализации проверки или бот не смог проверить беседы
+    // В этом случае блокируем доступ
+    if (allowedTests.length === 0 || !allowedTests.includes(type)) {
+      const chatInfo: Record<string, string> = {
+        'leader': 'беседе 7 (лидеры)',
+        'admin': 'беседе 8 (админы)',
+        'watcher': 'беседе 9 (следящие)'
+      };
+      toast({
+        title: "Нет доступа",
+        description: `Для прохождения этого теста вы должны состоять в ${chatInfo[type] || 'соответствующей беседе'}. Напишите боту заново для получения доступа.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setQuizType(type);
+    // sessionStorage.setItem('quizType', type); // Removed to allow return to selection on refresh
+    setState("welcome");
+  };
 
   const handleStart = useCallback(() => {
     setState("quiz");
@@ -231,6 +401,7 @@ export default function Quiz() {
         score: newScore,
         maxScore: shuffledQuestions.reduce((sum, q) => sum + q.points, 0),
         timeSpent: totalTime,
+        quizType: quizType || undefined,
         answers: [...newAnswers.map((ua, index) => ({
           questionId: ua.questionId,
           correct: ua.isCorrect,
@@ -243,6 +414,14 @@ export default function Quiz() {
       };
 
       submitTestResult.mutate(resultData);
+
+      // Save details for results screen
+      localStorage.setItem('quiz_result_details', JSON.stringify({
+        questions: shuffledQuestions,
+        userAnswers: [...newAnswers, newAnswer],
+        score: newScore
+      }));
+
       setState("results");
     }
   };
@@ -250,6 +429,35 @@ export default function Quiz() {
   const timeUpProcessed = useRef(false);
 
   const handleTimeUp = useCallback(() => {
+    if (document.hidden) {
+      // Forced finish
+      const totalTime = testStartTime ? Math.floor((Date.now() - testStartTime) / 1000) : 0;
+
+      const resultData = {
+        score,
+        maxScore: shuffledQuestions.reduce((sum, q) => sum + q.points, 0),
+        timeSpent: totalTime,
+        quizType: quizType || undefined,
+        answers: userAnswers.map((ua, index) => ({
+          questionId: ua.questionId,
+          correct: ua.isCorrect,
+          timeSpent: answerTimes[index] || 0
+        }))
+      };
+
+      submitTestResult.mutate(resultData);
+
+      // Save details for results screen
+      localStorage.setItem('quiz_result_details', JSON.stringify({
+        questions: shuffledQuestions,
+        userAnswers: userAnswers,
+        score: score
+      }));
+
+      setState("results");
+      return;
+    }
+
     setQuestionStartTime(prevTime => {
       if (!prevTime || timeUpProcessed.current) return null; // Already processed
       timeUpProcessed.current = true;
@@ -286,6 +494,7 @@ export default function Quiz() {
           score,
           maxScore: shuffledQuestions.reduce((sum, q) => sum + q.points, 0),
           timeSpent: totalTime,
+          quizType: quizType || undefined,
           answers: newAnswers.map((ua, index) => ({
             questionId: ua.questionId,
             correct: ua.isCorrect,
@@ -294,6 +503,14 @@ export default function Quiz() {
         };
 
         submitTestResult.mutate(resultData);
+
+        // Save details for results screen
+        localStorage.setItem('quiz_result_details', JSON.stringify({
+          questions: shuffledQuestions,
+          userAnswers: [...newAnswers, newAnswer],
+          score: score
+        }));
+
         setState("results");
       }
 
@@ -307,7 +524,10 @@ export default function Quiz() {
       return;
     }
 
-    setState("welcome");
+    sessionStorage.removeItem('quizType');
+    localStorage.removeItem('quiz_progress'); // Clear progress
+    setState("selection");
+    setQuizType(null);
     setCurrentQuestionIndex(0);
     setUserAnswers([]);
     setScore(0);
@@ -316,7 +536,13 @@ export default function Quiz() {
     setAnswerTimes([]);
   };
 
-  const maxScore = questions.reduce((sum, q) => sum + q.points, 0);
+  const handleBackToSelection = () => {
+    sessionStorage.removeItem('quizType');
+    setQuizType(null);
+    setState("selection");
+  };
+
+  const maxScore = shuffledQuestions.reduce((sum, q) => sum + q.points, 0);
 
   if (isLoading) {
     return (
@@ -337,9 +563,17 @@ export default function Quiz() {
 
   return (
     <>
-      {state === "welcome" && <WelcomeScreen onStart={handleStart} />}
+      {state === "selection" && <TestSelectionScreen onSelect={handleTestSelect} />}
 
-      {state === "quiz" && (
+      {state === "welcome" && (
+        <WelcomeScreen
+          onStart={handleStart}
+          onBack={handleBackToSelection}
+          quizType={quizType}
+        />
+      )}
+
+      {state === "quiz" && shuffledQuestions.length > 0 && shuffledQuestions[currentQuestionIndex] && (
         <QuizScreen
           question={{
             ...shuffledQuestions[currentQuestionIndex],
@@ -354,6 +588,12 @@ export default function Quiz() {
           onAnswer={handleAnswer}
           onTimeUp={handleTimeUp}
         />
+      )}
+
+      {state === "quiz" && (shuffledQuestions.length === 0 || !shuffledQuestions[currentQuestionIndex]) && (
+        <div className="min-h-screen flex items-center justify-center">
+          <div className="text-xl">Загрузка вопросов...</div>
+        </div>
       )}
 
       {state === "results" && (

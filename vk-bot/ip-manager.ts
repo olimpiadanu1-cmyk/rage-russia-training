@@ -62,11 +62,11 @@ export class IpManager {
     /**
      * Добавить IP в whitelist через API
      */
-    async addToWhitelist(ip: string, nickname: string, vkUserId: number, vkName: string): Promise<boolean> {
+    async addToWhitelist(ip: string, nickname: string, vkUserId: number, vkName: string, allowedTests: string[] = []): Promise<boolean> {
         try {
             const response = await axios.post(
                 `${this.apiUrl}/api/bot/add-ip`,
-                { ip, nickname, vkUserId, vkName },
+                { ip, nickname, vkUserId, vkName, allowedTests },
                 {
                     headers: {
                         'Content-Type': 'application/json',
@@ -79,6 +79,28 @@ export class IpManager {
             return response.data.success === true;
         } catch (error) {
             console.error('Ошибка при добавлении IP в whitelist:', error);
+            return false;
+        }
+    }
+
+    /**
+     * Удалить результат теста через API
+     */
+    async deleteTestResult(ip: string): Promise<boolean> {
+        try {
+            const response = await axios.delete(
+                `${this.apiUrl}/api/bot/test-result/${encodeURIComponent(ip)}`,
+                {
+                    headers: {
+                        'Authorization': `Bearer ${this.botSecret}`,
+                    },
+                    timeout: 5000,
+                }
+            );
+
+            return response.data.success === true;
+        } catch (error) {
+            console.error('Ошибка при удалении результата теста:', error);
             return false;
         }
     }

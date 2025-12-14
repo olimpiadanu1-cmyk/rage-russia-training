@@ -5,13 +5,14 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
-  
+
   // IP Whitelist methods
   isIpWhitelisted(ip: string): Promise<boolean>;
+  getWhitelistEntry(ip: string): Promise<IpWhitelist | undefined>;
   getAllWhitelistedIps(): Promise<IpWhitelist[]>;
-  addIpToWhitelist(ip: string): Promise<IpWhitelist>;
+  addIpToWhitelist(ip: string, nickname?: string, vkUserId?: number, vkName?: string, allowedTests?: string[]): Promise<IpWhitelist>;
   removeIpFromWhitelist(ip: string): Promise<void>;
-  
+
   // Test Results methods
   saveTestResult(result: TestResult): Promise<void>;
   getTestResult(ip: string): Promise<TestResult | undefined>;
@@ -51,16 +52,21 @@ export class MemStorage implements IStorage {
     return this.ipWhitelist.has(ip);
   }
 
+  async getWhitelistEntry(ip: string): Promise<IpWhitelist | undefined> {
+    return this.ipWhitelist.get(ip);
+  }
+
   async getAllWhitelistedIps(): Promise<IpWhitelist[]> {
     return Array.from(this.ipWhitelist.values());
   }
 
-  async addIpToWhitelist(ip: string, nickname?: string, vkUserId?: string, vkName?: string): Promise<IpWhitelist> {
+  async addIpToWhitelist(ip: string, nickname?: string, vkUserId?: number, vkName?: string, allowedTests?: string[]): Promise<IpWhitelist> {
     const whitelistEntry: IpWhitelist = {
       ip,
       nickname,
       vkUserId,
       vkName,
+      allowedTests: allowedTests || [],
       addedAt: new Date().toISOString(),
     };
     this.ipWhitelist.set(ip, whitelistEntry);

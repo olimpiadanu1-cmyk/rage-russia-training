@@ -40,11 +40,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Check IP access
   app.get("/api/check-access", async (req, res) => {
     const clientIp = getClientIp(req);
-    const isAllowed = await storage.isIpWhitelisted(clientIp);
+    const quizType = req.query.quizType as string | undefined;
+
+    const whitelistEntry = await storage.getWhitelistEntry(clientIp);
+    const isAllowed = !!whitelistEntry;
     const testResult = await storage.getTestResult(clientIp);
+
+    // Динамически проверяем членство в беседах через бота
+    let allowedTests: string[] = [];
+    if (whitelistEntry?.vkUserId) {
+      try {
+        const response = await fetch(`http://localhost:${process.env.BOT_PORT || 5001}/internal/check-membership`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vkUserId: whitelistEntry.vkUserId })
+        });
+        const data = await response.json();
+        if (data.success && data.allowedTests) {
+          allowedTests = data.allowedTests;
+        }
+      } catch (error) {
+        console.error('Failed to check membership via bot:', error);
+        // Fallback to stored allowedTests
+        allowedTests = whitelistEntry.allowedTests || [];
+      }
+    }
+
+    // Проверяем доступ к конкретному типу теста
+    let testTypeAllowed = true;
+    if (quizType) {
+      testTypeAllowed = allowedTests.includes(quizType);
+    }
 
     res.json({
       allowed: isAllowed,
+      testTypeAllowed,
+      allowedTests,
       ip: clientIp,
       hasCompletedTest: !!testResult,
       testResult: testResult || null,
@@ -62,19 +93,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ success: false, error: "Unauthorized" });
       }
 
-      const { ip, nickname, vkUserId, vkName } = req.body;
+      const { ip, nickname, vkUserId, vkName, allowedTests } = req.body;
 
       if (!ip || typeof ip !== 'string') {
         return res.status(400).json({ success: false, error: "Invalid IP address" });
       }
 
-      // Add IP to whitelist
-      await storage.addIpToWhitelist(ip, nickname, vkUserId, vkName);
+      // Add IP to whitelist with allowed test types
+      await storage.addIpToWhitelist(ip, nickname, vkUserId, vkName, allowedTests || []);
 
-      res.json({ success: true, ip });
-      console.log(`🤖 Bot added IP to whitelist: ${ip} (Nickname: ${nickname}, VK: ${vkName})`);
+      res.json({ success: true, ip, allowedTests });
+      console.log(`🤖 Bot added IP to whitelist: ${ip} (Nickname: ${nickname}, VK: ${vkName}, Tests: ${(allowedTests || []).join(', ')})`);
     } catch (error) {
       console.error('Error in bot add-ip endpoint:', error);
+      res.status(500).json({ success: false, error: "Internal server error" });
+    }
+  });
+
+  // Bot endpoint to delete test result
+  app.delete("/api/bot/test-result/:ip", async (req, res) => {
+    try {
+      // Check authorization
+      const authHeader = req.headers['authorization'];
+      const token = authHeader?.replace('Bearer ', '');
+
+      if (!token || token !== BOT_SECRET) {
+        return res.status(401).json({ success: false, error: "Unauthorized" });
+      }
+
+      const { ip } = req.params;
+      const decodedIp = decodeURIComponent(ip);
+
+      await storage.deleteTestResult(decodedIp);
+
+      res.json({ success: true });
+      console.log(`🤖 Bot deleted test result for IP: ${decodedIp}`);
+    } catch (error) {
+      console.error('Error in bot delete-test-result endpoint:', error);
       res.status(500).json({ success: false, error: "Internal server error" });
     }
   });
@@ -82,21 +137,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Submit test result
   app.post("/api/test-result", async (req, res) => {
     const clientIp = getClientIp(req);
-    const { score, maxScore, timeSpent, answers } = req.body;
+    const { score, maxScore, timeSpent, answers, quizType } = req.body;
 
     if (!await storage.isIpWhitelisted(clientIp)) {
       return res.status(403).json({ error: "Access denied" });
     }
 
     // Find nickname and VK info for this IP
-    const whitelist = await storage.getAllWhitelistedIps();
-    const entry = whitelist.find(w => w.ip === clientIp);
+    const entry = await storage.getWhitelistEntry(clientIp);
 
     const testResult = {
       ip: clientIp,
       nickname: entry?.nickname,
       vkUserId: entry?.vkUserId,
       vkName: entry?.vkName,
+      quizType,
       score,
       maxScore,
       timeSpent,
@@ -108,13 +163,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     // Notify bot about test result
     try {
-      // Find nickname and VK info for this IP
-      const whitelist = await storage.getAllWhitelistedIps();
-      const entry = whitelist.find(w => w.ip === clientIp);
-
-      // Send notification to bot
-      // We use fetch here to avoid adding axios dependency to server if possible, 
-      // or we can use the global fetch available in Node 18+
       await fetch(`http://localhost:${process.env.BOT_PORT || 5001}/internal/notify-result`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -123,6 +171,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           vkUserId: entry?.vkUserId,
           vkName: entry?.vkName,
           ip: clientIp,
+          quizType,
           result: { score, maxScore, timeSpent }
         })
       });
@@ -241,6 +290,138 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const { ip } = req.params;
     await storage.removeIpFromWhitelist(decodeURIComponent(ip));
     res.json({ success: true });
+  });
+
+  // Get leader questions
+  app.get("/api/leader-questions", async (req, res) => {
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+
+      const filePath = path.join(process.cwd(), '150_questions.txt');
+      const content = fs.readFileSync(filePath, 'utf-8');
+      const lines = content.split('\n');
+
+      const questions: any[] = [];
+      let currentQuestion: any = null;
+      let idCounter = 1;
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+
+        // Новый формат: "1. Какой вопрос?"
+        const questionMatch = line.match(/^(\d+)\.\s+(.+)$/);
+        if (questionMatch) {
+          // Сохраняем предыдущий вопрос если он есть
+          if (currentQuestion && currentQuestion.options.length === 4) {
+            questions.push(currentQuestion);
+          }
+
+          currentQuestion = {
+            id: idCounter++,
+            question: questionMatch[2],
+            points: 1,
+            options: [],
+            correctAnswer: 0
+          };
+          continue;
+        }
+
+        // Парсим варианты ответов: "A) Текст" или "A) Текст (верно)"
+        const optionMatch = line.match(/^([A-D])\)\s+(.+)$/);
+        if (optionMatch && currentQuestion) {
+          let optionText = optionMatch[2];
+          const isCorrect = optionText.includes('(верно)');
+
+          // Убираем "(верно)" из текста
+          optionText = optionText.replace(/\s*\(верно\)\s*$/, '').trim();
+
+          const optionIndex = currentQuestion.options.length;
+          currentQuestion.options.push(optionText);
+
+          if (isCorrect) {
+            currentQuestion.correctAnswer = optionIndex;
+          }
+        }
+      }
+
+      // Добавляем последний вопрос
+      if (currentQuestion && currentQuestion.options.length === 4) {
+        questions.push(currentQuestion);
+      }
+
+      console.log(`📚 Leader questions loaded: ${questions.length} questions`);
+      res.json(questions);
+    } catch (error) {
+      console.error('Error reading leader questions:', error);
+      res.status(500).json({ error: "Failed to load questions" });
+    }
+  });
+
+  // Get watcher questions
+  app.get("/api/watcher-questions", async (req, res) => {
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+
+      const filePath = path.join(process.cwd(), '150_questions_slediashie.txt');
+      const content = fs.readFileSync(filePath, 'utf-8');
+      const lines = content.split('\n');
+
+      const questions: any[] = [];
+      let currentQuestion: any = null;
+      let idCounter = 1;
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+
+        // Новый формат: "1. Какой вопрос?"
+        const questionMatch = line.match(/^(\d+)\.\s+(.+)$/);
+        if (questionMatch) {
+          // Сохраняем предыдущий вопрос если он есть
+          if (currentQuestion && currentQuestion.options.length === 4) {
+            questions.push(currentQuestion);
+          }
+
+          currentQuestion = {
+            id: idCounter++,
+            question: questionMatch[2],
+            points: 1,
+            options: [],
+            correctAnswer: 0
+          };
+          continue;
+        }
+
+        // Парсим варианты ответов: "A) Текст" или "A) Текст (верно)"
+        const optionMatch = line.match(/^([A-D])\)\s+(.+)$/);
+        if (optionMatch && currentQuestion) {
+          let optionText = optionMatch[2];
+          const isCorrect = optionText.includes('(верно)');
+
+          // Убираем "(верно)" из текста
+          optionText = optionText.replace(/\s*\(верно\)\s*$/, '').trim();
+
+          const optionIndex = currentQuestion.options.length;
+          currentQuestion.options.push(optionText);
+
+          if (isCorrect) {
+            currentQuestion.correctAnswer = optionIndex;
+          }
+        }
+      }
+
+      // Добавляем последний вопрос
+      if (currentQuestion && currentQuestion.options.length === 4) {
+        questions.push(currentQuestion);
+      }
+
+      console.log(`📚 Watcher questions loaded: ${questions.length} questions`);
+      res.json(questions);
+    } catch (error) {
+      console.error('Error reading watcher questions:', error);
+      res.status(500).json({ error: "Failed to load questions" });
+    }
   });
 
   const httpServer = createServer(app);

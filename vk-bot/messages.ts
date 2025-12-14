@@ -2,12 +2,22 @@
  * Шаблоны сообщений для VK бота
  */
 
+// Маппинг типа теста на название
+const getTestTypeName = (quizType?: string): string => {
+  switch (quizType) {
+    case 'admin': return 'Тест на админку';
+    case 'leader': return 'Тест на лидерку';
+    case 'watcher': return 'Тест на следящего';
+    default: return 'Неизвестный тест';
+  }
+};
+
 export const messages = {
   // Приветствие в беседе при добавлении нового участника
   greeting: (firstName: string) => `
 👋 Привет, ${firstName}!
 
-Если ты сюда попал, значит ты прошел первый этап набора на админку, щас начинается второй этап, во втором этапе нужно пройти тест, для его прохождения необходимо получить доступ.
+Если ты сюда попал, значит ты прошел первый этап набора, щас начинается второй этап, во втором этапе нужно пройти тест, для его прохождения необходимо получить доступ.
 
 Как получить доступ:
 1. Напишите мне в личные сообщения (@club{groupId})
@@ -16,7 +26,7 @@ export const messages = {
 
 По окончанию теста результаты автоматически идут администрации, после чего они с вами связываются(Если прошли тест, минимум для прохождения - 12/18 баллов)
 
-Сам тест находится на этом сайте - https://87660dfb-97b6-4b9a-91c5-f9c3df79d22f-00-2pseze2m0z0ls.spock.replit.dev/
+Сам тест находится на этом сайте - https://fc8f4181-c374-4379-afd5-18f81ac33ba4-00-1sdr48nmoh183.spock.replit.dev/
 На нём же можно и получить IP-адрес который нужно будет отправить боту
 
 Удачи!
@@ -35,20 +45,36 @@ Fernando_Namikazze
 192.168.1.1
 
 ❓ Как узнать свой IP:
-• Перейдите на сайт: https://87660dfb-97b6-4b9a-91c5-f9c3df79d22f-00-2pseze2m0z0ls.spock.replit.dev/
+• Перейдите на сайт: https://fc8f4181-c374-4379-afd5-18f81ac33ba4-00-1sdr48nmoh183.spock.replit.dev/
 • Скопируйте IP адрес и скиньте мне
 
 Лимит: 1 IP адрес в неделю.
   `.trim(),
 
   // Успешное добавление IP
-  ipAdded: (ip: string, nickname: string) => `
-Доступ выдан!
+  ipAdded: (ip: string, nickname: string, allowedTests: string[]) => {
+    const testNames = allowedTests.map(t => getTestTypeName(t)).join(', ');
+    return `
+✅ Доступ выдан!
 
 Ник: ${nickname}
 IP: ${ip}
+Доступные тесты: ${testNames || 'Нет доступа к тестам'}
 
 Теперь обновите страницу сайта и проходите тест, результаты автоматически идут красным администраторам
+    `.trim();
+  },
+
+  // Нет доступа ни к одному тесту
+  noAccessToTests: `
+❌ У вас нет доступа ни к одному тесту.
+
+Вы должны находиться в соответствующей беседе:
+• Для теста на следящего - беседа кандидатов Следящих
+• Для теста на лидерку - беседа кандидатов Лидеров
+• Для теста на админку - беседа кандидатов Админов
+
+Обратитесь к администратору для получения доступа.
   `.trim(),
 
   // Превышен лимит
@@ -92,12 +118,14 @@ IP адрес ${ip} уже был добавлен вами ранее на эт
   `.trim(),
 
   // Уведомление админу о результате теста
-  adminResultNotification: (nickname: string, ip: string, result: any, vkUserId?: number, vkName?: string) => {
+  adminResultNotification: (nickname: string, ip: string, result: any, vkUserId?: number, vkName?: string, quizType?: string) => {
     const vkLink = vkUserId && vkName ? `[id${vkUserId}|${vkName}]` : 'Неизвестно';
+    const testName = getTestTypeName(quizType);
 
     return `
 🔔 Новый результат теста!
 
+📝 Тест: ${testName}
 👤 Игрок: ${nickname}
 🔗 VK: ${vkLink}
 🔹 IP: ${ip}
@@ -108,3 +136,4 @@ IP адрес ${ip} уже был добавлен вами ранее на эт
     `.trim();
   },
 };
+
