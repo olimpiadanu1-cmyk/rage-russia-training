@@ -104,4 +104,26 @@ export class IpManager {
             return false;
         }
     }
+
+    /**
+     * Удалить результат теста по VK ID через API
+     */
+    async deleteTestResultByVk(vkUserId: number): Promise<boolean> {
+        try {
+            const response = await axios.delete(
+                `${this.apiUrl}/api/bot/test-result-by-vk/${vkUserId}`,
+                {
+                    headers: {
+                        'Authorization': `Bearer ${this.botSecret}`,
+                    },
+                    timeout: 5000,
+                }
+            );
+
+            return response.data.success === true;
+        } catch (error) {
+            console.error('Ошибка при удалении результата теста по VK ID:', error);
+            return false;
+        }
+    }
 }

@@ -1,17 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import WelcomeScreen from "@/components/WelcomeScreen";
+import IntroScreen from "@/components/IntroScreen";
 import QuizScreen from "@/components/QuizScreen";
 import ResultsScreen from "@/components/ResultsScreen";
 import TabExitModal from "@/components/TabExitModal";
-import AdminPanel from "@/components/AdminPanel";
-import AccessDenied from "@/components/AccessDenied";
 import TestSelectionScreen from "@/components/TestSelectionScreen";
 import { questions as adminQuestions, getRandomQuestions } from "@/data/questions";
 import type { UserAnswer, Question } from "@shared/schema";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
 
-type QuizState = "selection" | "welcome" | "quiz" | "results" | "tabExit";
+type QuizState = "intro" | "selection" | "welcome" | "quiz" | "results" | "tabExit";
 type QuizType = "admin" | "watcher" | "leader" | null;
 
 const shuffleArray = <T,>(array: T[]): T[] => {
@@ -25,11 +25,11 @@ const shuffleArray = <T,>(array: T[]): T[] => {
 
 export default function Quiz() {
   const [quizType, setQuizType] = useState<QuizType>(null);
-  const [state, setState] = useState<QuizState>("selection");
+  const [state, setState] = useState<QuizState>("intro");
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<UserAnswer[]>([]);
   const [score, setScore] = useState(0);
-  const [showAdminPanel, setShowAdminPanel] = useState(false);
+
   const [testStartTime, setTestStartTime] = useState<number | null>(null);
   const [questionStartTime, setQuestionStartTime] = useState<number | null>(null);
   const [answerTimes, setAnswerTimes] = useState<number[]>([]);
@@ -40,24 +40,27 @@ export default function Quiz() {
   const queryClient = useQueryClient();
 
   // Fetch leader questions
-  const { data: leaderQuestions } = useQuery<Question[]>({
+  const { data: leaderQuestions, isLoading: leaderLoading, isError: leaderError } = useQuery<Question[]>({
     queryKey: ["/api/leader-questions"],
     enabled: quizType === "leader",
   });
 
-  // Fetch watcher questions - start loading when type is selected
-  const { data: watcherQuestions, isLoading: watcherLoading } = useQuery<Question[]>({
+  // Fetch watcher questions
+  const { data: watcherQuestions, isLoading: watcherLoading, isError: watcherError } = useQuery<Question[]>({
     queryKey: ["/api/watcher-questions"],
     enabled: quizType === "watcher",
     staleTime: Infinity,
   });
 
+  const questionsLoading = quizType === "leader" ? leaderLoading : (quizType === "watcher" ? watcherLoading : false);
+  const questionsError = quizType === "leader" ? leaderError : (quizType === "watcher" ? watcherError : false);
+
   // Initialize questions based on quiz type
   useEffect(() => {
-    if (quizType === "admin") {
-      const allQuestions = getRandomQuestions(110);
+    // Only initialize if we don't have questions for the current quiz type yet
+    if (quizType === "admin" && (shuffledQuestions.length === 0 || shuffledQuestions.length !== 15)) {
+      const allQuestions = adminQuestions;
       const randomQuestions = shuffleArray(allQuestions).slice(0, 15);
-      setShuffledQuestions(randomQuestions);
 
       const newShuffledOptions = new Map<number, number[]>();
       randomQuestions.forEach((question) => {
@@ -65,24 +68,28 @@ export default function Quiz() {
         const shuffledIndices = shuffleArray(optionIndices);
         newShuffledOptions.set(question.id, shuffledIndices);
       });
+
       setShuffledOptions(newShuffledOptions);
-    } else if (quizType === "leader" && leaderQuestions) {
+      setShuffledQuestions(randomQuestions);
+    } else if (quizType === "leader" && leaderQuestions && (shuffledQuestions.length === 0 || shuffledQuestions.length !== 30)) {
       // Leader Test: 30 questions, Max score 40
-      // 10 questions worth 2 points, 20 questions worth 1 point
+      const uniqueLeaderQuestions: Question[] = [];
+      const seenTexts = new Set<string>();
 
-      const randomQuestions = shuffleArray(leaderQuestions).slice(0, 30);
+      leaderQuestions.forEach(q => {
+        const norm = q.question.toLowerCase().replace(/[^a-zа-я0-9]/gi, '').trim();
+        if (!seenTexts.has(norm)) {
+          seenTexts.add(norm);
+          uniqueLeaderQuestions.push(q);
+        }
+      });
 
-      // Assign points: first 10 get 2 points, rest get 1 point
-      // Since they are already shuffled, we can just take the first 10
-      const questionsWithPoints = randomQuestions.map((q, index) => ({
+      const harvested = shuffleArray(uniqueLeaderQuestions).slice(0, 30);
+      const withPoints = harvested.map((q, index) => ({
         ...q,
         points: index < 10 ? 2 : 1
       }));
-
-      // Shuffle again so the 2-point questions aren't always at the start
-      const finalQuestions = shuffleArray(questionsWithPoints);
-
-      setShuffledQuestions(finalQuestions);
+      const finalQuestions = shuffleArray(withPoints);
 
       const newShuffledOptions = new Map<number, number[]>();
       finalQuestions.forEach((question) => {
@@ -90,21 +97,28 @@ export default function Quiz() {
         const shuffledIndices = shuffleArray(optionIndices);
         newShuffledOptions.set(question.id, shuffledIndices);
       });
+
       setShuffledOptions(newShuffledOptions);
-    } else if (quizType === "watcher" && watcherQuestions && watcherQuestions.length > 0) {
+      setShuffledQuestions(finalQuestions);
+    } else if (quizType === "watcher" && watcherQuestions && watcherQuestions.length > 0 && (shuffledQuestions.length === 0 || shuffledQuestions.length !== 30)) {
       // Watcher Test: 30 questions, Max score 40
-      // 20 questions worth 1 point, 10 questions worth 2 points
-      const randomQuestions = shuffleArray([...watcherQuestions]).slice(0, 30);
+      const uniqueWatcherQuestions: Question[] = [];
+      const seenTexts = new Set<string>();
 
-      // Assign points: first 10 get 2 points, rest get 1 point
-      const questionsWithPoints = randomQuestions.map((q, index) => ({
+      watcherQuestions.forEach(q => {
+        const norm = q.question.toLowerCase().replace(/[^a-zа-я0-9]/gi, '').trim();
+        if (!seenTexts.has(norm)) {
+          seenTexts.add(norm);
+          uniqueWatcherQuestions.push(q);
+        }
+      });
+
+      const harvested = shuffleArray(uniqueWatcherQuestions).slice(0, 30);
+      const withPoints = harvested.map((q, index) => ({
         ...q,
         points: index < 10 ? 2 : 1
       }));
-
-      // Shuffle again so 2-point questions aren't always at start
-      const finalQuestions = shuffleArray(questionsWithPoints);
-      setShuffledQuestions(finalQuestions);
+      const finalQuestions = shuffleArray(withPoints);
 
       const newShuffledOptions = new Map<number, number[]>();
       finalQuestions.forEach((question) => {
@@ -112,9 +126,11 @@ export default function Quiz() {
         const shuffledIndices = shuffleArray(optionIndices);
         newShuffledOptions.set(question.id, shuffledIndices);
       });
+
       setShuffledOptions(newShuffledOptions);
+      setShuffledQuestions(finalQuestions);
     }
-  }, [quizType, leaderQuestions, watcherQuestions]);
+  }, [quizType, leaderQuestions, watcherQuestions, shuffledQuestions.length]);
 
   // Set points for questions 13, 14 and 15 (Only for Admin Test)
   useEffect(() => {
@@ -230,6 +246,7 @@ export default function Quiz() {
         setShuffledQuestions(progress.questions);
         setUserAnswers(progress.userAnswers);
         setScore(progress.score);
+        setQuizType(progress.quizType);
 
         const totalTime = progress.testStartTime ? Math.floor((Date.now() - progress.testStartTime) / 1000) : 0;
 
@@ -270,12 +287,6 @@ export default function Quiz() {
     }
   }, [state]);
 
-  const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') {
-      e.preventDefault();
-      setShowAdminPanel(true);
-    }
-  }, []);
 
   // Handle tab switching and window focus
   const handleBlur = useCallback(() => {
@@ -292,17 +303,16 @@ export default function Quiz() {
     document.addEventListener("visibilitychange", handleTabVisibilityChange);
     window.addEventListener("blur", handleBlur);
     window.addEventListener("focus", handleFocus);
-    document.addEventListener("keydown", handleKeyDown);
 
     return () => {
       document.removeEventListener("visibilitychange", handleTabVisibilityChange);
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [handleTabVisibilityChange, handleBlur, handleFocus, handleKeyDown]);
+  }, [handleTabVisibilityChange, handleBlur, handleFocus]);
 
-  // Check if user has already completed test
+  // Check if user has already completed test - DISABLED for training mode
+  /* 
   useEffect(() => {
     if (accessCheck?.hasCompletedTest && accessCheck.testResult) {
       setState("results");
@@ -321,29 +331,10 @@ export default function Quiz() {
       }
     }
   }, [accessCheck]);
+  */
 
   const handleTestSelect = (type: Exclude<QuizType, null>) => {
-
-    // Проверяем, есть ли доступ к выбранному тесту
-    const allowedTests = accessCheck?.allowedTests || [];
-    // Если массив пустой - значит IP добавлен до реализации проверки или бот не смог проверить беседы
-    // В этом случае блокируем доступ
-    if (allowedTests.length === 0 || !allowedTests.includes(type)) {
-      const chatInfo: Record<string, string> = {
-        'leader': 'беседе 7 (лидеры)',
-        'admin': 'беседе 8 (админы)',
-        'watcher': 'беседе 9 (следящие)'
-      };
-      toast({
-        title: "Нет доступа",
-        description: `Для прохождения этого теста вы должны состоять в ${chatInfo[type] || 'соответствующей беседе'}. Напишите боту заново для получения доступа.`,
-        variant: "destructive",
-      });
-      return;
-    }
-
     setQuizType(type);
-    // sessionStorage.setItem('quizType', type); // Removed to allow return to selection on refresh
     setState("welcome");
   };
 
@@ -519,13 +510,9 @@ export default function Quiz() {
   }, [currentQuestionIndex, userAnswers, answerTimes, score, testStartTime, shuffledQuestions, submitTestResult]);
 
   const handleRestart = () => {
-    // Don't allow restart if test is already completed
-    if (accessCheck?.hasCompletedTest) {
-      return;
-    }
-
     sessionStorage.removeItem('quizType');
     localStorage.removeItem('quiz_progress'); // Clear progress
+    localStorage.removeItem('quiz_result_details'); // Clear result details
     setState("selection");
     setQuizType(null);
     setCurrentQuestionIndex(0);
@@ -534,6 +521,9 @@ export default function Quiz() {
     setTestStartTime(null);
     setQuestionStartTime(null);
     setAnswerTimes([]);
+
+    // Invalidate access check to allow another attempt immediately
+    queryClient.invalidateQueries({ queryKey: ["/api/check-access"] });
   };
 
   const handleBackToSelection = () => {
@@ -552,17 +542,12 @@ export default function Quiz() {
     );
   }
 
-  if (accessCheck && !accessCheck.allowed) {
-    return (
-      <>
-        <AccessDenied ip={accessCheck.ip} />
-        <AdminPanel open={showAdminPanel} onClose={() => setShowAdminPanel(false)} />
-      </>
-    );
-  }
+  // Access blocks removed for unrestricted player access
 
   return (
     <>
+      {state === "intro" && <IntroScreen onNext={() => setState("selection")} />}
+
       {state === "selection" && <TestSelectionScreen onSelect={handleTestSelect} />}
 
       {state === "welcome" && (
@@ -577,9 +562,9 @@ export default function Quiz() {
         <QuizScreen
           question={{
             ...shuffledQuestions[currentQuestionIndex],
-            options: shuffledOptions.get(shuffledQuestions[currentQuestionIndex].id)?.map(
-              index => shuffledQuestions[currentQuestionIndex].options[index]
-            ) || [],
+            options: (shuffledOptions.get(shuffledQuestions[currentQuestionIndex].id) ||
+              Array.from({ length: shuffledQuestions[currentQuestionIndex].options.length }, (_, i) => i))
+              .map(index => shuffledQuestions[currentQuestionIndex].options[index]),
             hasImage: false, // Убрали изображение для всех вопросов
             imagePath: undefined
           }}
@@ -591,8 +576,36 @@ export default function Quiz() {
       )}
 
       {state === "quiz" && (shuffledQuestions.length === 0 || !shuffledQuestions[currentQuestionIndex]) && (
-        <div className="min-h-screen flex items-center justify-center">
-          <div className="text-xl">Загрузка вопросов...</div>
+        <div className="min-h-screen flex flex-col items-center justify-center p-8 bg-background">
+          <div className="text-xl mb-4 text-destructive font-semibold">
+            {questionsLoading ? "Загрузка вопросов..." : "Ошибка: Вопросы не загружены"}
+          </div>
+          <div className="text-muted-foreground mb-8 text-center max-w-md space-y-4">
+            {questionsLoading
+              ? <p>Пожалуйста, подождите, мы получаем список вопросов...</p>
+              : (questionsError
+                ? (
+                  <>
+                    <p>Сервер вернул ошибку при загрузке вопросов:</p>
+                    <code className="block p-2 bg-muted rounded text-xs text-left overflow-auto max-h-32">
+                      {JSON.stringify((questionsError as any)?.response?.data?.error || (questionsError as any)?.message || "Неизвестная ошибка")}
+                    </code>
+                  </>
+                )
+                : <p>Список вопросов пуст. Пожалуйста, проверьте файлы .txt на сервере.</p>
+              )
+            }
+          </div>
+          {!questionsLoading && (
+            <div className="flex gap-4">
+              <Button onClick={() => window.location.reload()} variant="default">
+                Обновить страницу
+              </Button>
+              <Button onClick={handleRestart} variant="outline">
+                Вернуться назад
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -601,12 +614,18 @@ export default function Quiz() {
           score={score}
           maxScore={shuffledQuestions.reduce((sum, q) => sum + q.points, 0)}
           questions={shuffledQuestions}
+          allQuestions={
+            quizType === "admin"
+              ? adminQuestions
+              : (quizType === "leader" ? (leaderQuestions || []) : (watcherQuestions || []))
+          }
           userAnswers={userAnswers}
+          onRestart={handleRestart}
         />
       )}
 
       <TabExitModal open={state === "tabExit"} />
-      <AdminPanel open={showAdminPanel} onClose={() => setShowAdminPanel(false)} />
+
     </>
   );
 }

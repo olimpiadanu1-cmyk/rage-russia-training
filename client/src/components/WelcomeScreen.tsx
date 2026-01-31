@@ -82,7 +82,7 @@ export default function WelcomeScreen({ onStart, onBack, quizType }: WelcomeScre
   const rules = getRules();
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-8 bg-background">
+    <div className="min-h-screen flex items-center justify-center p-4 sm:p-8 bg-background">
       <Card className="w-full max-w-2xl">
         <CardHeader className="text-center pb-4">
           <CardTitle className="text-3xl font-semibold">
@@ -104,7 +104,7 @@ export default function WelcomeScreen({ onStart, onBack, quizType }: WelcomeScre
               </div>
             </div>
           ))}
-          <div className="flex gap-4 mt-6">
+          <div className="flex flex-col sm:flex-row gap-4 mt-6">
             <Button
               onClick={onBack}
               variant="outline"

@@ -41,6 +41,7 @@ export interface IpWhitelist {
   nickname?: string;
   vkUserId?: number;
   vkName?: string;
+  allowedTests?: string[];
   addedAt: string;
 }
 

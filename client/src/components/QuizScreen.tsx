@@ -24,28 +24,20 @@ export default function QuizScreen({
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [timeLeft, setTimeLeft] = useState(15);
 
-  // Handle tab visibility changes
+  // Handle tab visibility changes and timer
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        // Tab was hidden, immediately finish the test
         onTimeUp();
       }
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
-    // Timer logic
     let timer: NodeJS.Timeout;
     if (timeLeft > 0) {
       timer = setTimeout(() => {
-        setTimeLeft(prev => {
-          if (prev <= 1) {
-            onTimeUp();
-            return 0;
-          }
-          return prev - 1;
-        });
+        setTimeLeft(prev => prev - 1);
       }, 1000);
     } else {
       onTimeUp();
@@ -53,7 +45,7 @@ export default function QuizScreen({
 
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     };
   }, [timeLeft, onTimeUp]);
 
@@ -61,12 +53,6 @@ export default function QuizScreen({
   useEffect(() => {
     setSelectedAnswer(null);
     setTimeLeft(15);
-    // Force a re-render to ensure the timer starts fresh
-    const timer = setTimeout(() => {
-      setTimeLeft(15);
-    }, 10);
-
-    return () => clearTimeout(timer);
   }, [question.id]);
 
   const handleSelectAnswer = (index: number) => {

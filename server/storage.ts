@@ -18,6 +18,7 @@ export interface IStorage {
   getTestResult(ip: string): Promise<TestResult | undefined>;
   getAllTestResults(): Promise<TestResult[]>;
   deleteTestResult(ip: string): Promise<void>;
+  deleteTestResultsByVk(vkUserId: number): Promise<void>;
 }
 
 export class MemStorage implements IStorage {
@@ -91,6 +92,18 @@ export class MemStorage implements IStorage {
 
   async deleteTestResult(ip: string): Promise<void> {
     this.testResults.delete(ip);
+  }
+
+  async deleteTestResultsByVk(vkUserId: number): Promise<void> {
+    // Collect all IPs associated with this VK user ID
+    const userIps = Array.from(this.ipWhitelist.values())
+      .filter(entry => entry.vkUserId === vkUserId)
+      .map(entry => entry.ip);
+
+    // Delete test results for all those IPs
+    for (const ip of userIps) {
+      this.testResults.delete(ip);
+    }
   }
 }
 

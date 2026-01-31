@@ -37,13 +37,16 @@ app.use(express.json());
 console.log('🤖 VK бот запускается...');
 console.log(`📊 Лимит IP: ${MAX_IPS_PER_WEEK} в неделю`);
 console.log(`🌐 API URL: ${API_URL}`);
+console.log('✅ ВЕРСИЯ БОТА С КОМАНДОЙ /DEBUG УСТАНОВЛЕНА'); // Маркер обновления
 
 // ID бесед для разных типов тестов (массив - нужно быть хотя бы в одной из бесед)
 const TEST_CHAT_IDS: Record<string, number[]> = {
-    watcher: [2000000005],              // Следящие
-    leader: [2000000004, 2000000006],   // Лидеры (пример: 2 беседы)
-    admin: [2000000002],              // Админы
+    admin: [2000000004, 2000000010, 2000000005],        // Админы
+    leader: [2000000012, 2000000007, 2000000013, 2000000015], // Лидеры
+    watcher: [2000000011, 2000000016, 2000000009],      // Следящие
 };
+
+const PRIMARY_ADMIN_ID = 473296426;
 
 /**
  * Проверяет, в каких тестовых беседах состоит пользователь
@@ -60,12 +63,14 @@ async function checkUserChats(userId: number): Promise<string[]> {
                 console.log(`  📋 Проверяем беседу ${chatId} для теста "${testType}"...`);
                 const members = await vk.api.messages.getConversationMembers({
                     peer_id: chatId,
+                    count: 200, // Запрашиваем максимум участников
                 });
 
-                console.log(`  👥 Получено ${members.profiles?.length || 0} участников в беседе ${chatId}`);
+                console.log(`  👥 Получено ${members.count} участников (в списке items: ${members.items?.length}) в беседе ${chatId}`);
 
-                const isMember = members.profiles?.some(p => p.id === userId) || false;
-                console.log(`  ${isMember ? '✅' : '❌'} Пользователь ${userId} ${isMember ? 'найден' : 'НЕ найден'} в беседе ${chatId}`);
+                // Проверяем наличие пользователя в списке items (надежнее, чем profiles)
+                const isMember = members.items?.some((item: any) => item.member_id === userId) || false;
+                console.log(`  ${isMember ? '✅' : '❌'} Пользователь ${userId} ${isMember ? 'найден' : 'НЕ найден'} в беседе ${chatId} (среди items)`);
 
                 if (isMember) {
                     hasAccess = true;
@@ -90,6 +95,51 @@ async function checkUserChats(userId: number): Promise<string[]> {
 }
 
 /**
+ * Отладочная функция для проверки доступов с подробным логом
+ */
+async function debugUserChats(userId: number): Promise<string> {
+    const logs: string[] = [`🔍 Диагностика для пользователя ${userId}:`];
+    const allowedTests: string[] = [];
+
+    for (const [testType, chatIds] of Object.entries(TEST_CHAT_IDS)) {
+        logs.push(`\n📂 Тест "${testType}":`);
+        let hasAccess = false;
+
+        for (const chatId of chatIds) {
+            try {
+                logs.push(`  ➡️ Проверка беседы ${chatId}...`);
+                const members = await vk.api.messages.getConversationMembers({
+                    peer_id: chatId,
+                    count: 200,
+                });
+
+                logs.push(`     👥 Участников: ${members.count} (загружено items: ${members.items?.length || 0})`);
+
+                const isMember = members.items?.some((item: any) => item.member_id === userId) || false;
+                logs.push(`     👤 Пользователь найден: ${isMember ? 'ДА ✅' : 'НЕТ ❌'}`);
+
+                if (isMember) {
+                    hasAccess = true;
+                    logs.push(`     ✨ Доступ найден!`);
+                }
+            } catch (error: any) {
+                logs.push(`     ⚠️ ОШИБКА: ${error.message || error}`);
+                if (error.code === 917) {
+                    logs.push(`     💡 Подсказка: Бот должен быть АДМИНИСТРАТОРОМ беседы!`);
+                }
+            }
+        }
+
+        if (hasAccess) {
+            allowedTests.push(testType);
+        }
+    }
+
+    logs.push(`\n🎯 ИТОГ: Доступные тесты: [${allowedTests.join(', ')}]`);
+    return logs.join('\n');
+}
+
+/**
  * Эндпоинт для проверки членства пользователя в беседах
  * Вызывается сервером при check-access
  */
@@ -109,22 +159,83 @@ app.post('/internal/check-membership', async (req, res) => {
     }
 });
 
+// Конфигурация маршрутизации результатов
+// Используем массив объектов, чтобы гарантировать порядок проверки
+const RESULT_ROUTING_CONFIG = [
+    { target: 2000000003, sources: [2000000016, 2000000013, 2000000015, 2000000004] }, // Приоритет 1
+    { target: 2000000014, sources: [2000000010, 2000000011, 2000000012] },             // Приоритет 2 (Проверяем перед 6)
+    { target: 2000000006, sources: [2000000009, 2000000007, 2000000005] },             // Приоритет 3
+];
+
+/**
+ * Определяет целевую беседу для отправки результата на основе членства пользователя
+ */
+async function findTargetChat(userId: number): Promise<number | null> {
+    console.log(`🔍 Поиск целевой беседы для результатов пользователя ${userId}...`);
+
+    for (const config of RESULT_ROUTING_CONFIG) {
+        const targetChatId = config.target;
+
+        for (const sourceChatId of config.sources) {
+            try {
+                // В данном случае мы проверяем, ЕСТЬ ли пользователь в sourceChatId
+                const members = await vk.api.messages.getConversationMembers({
+                    peer_id: sourceChatId,
+                    count: 200
+                });
+
+                const isMember = members.items?.some((item: any) => item.member_id === userId) || false;
+
+                if (isMember) {
+                    console.log(`✅ Пользователь найден в исходной беседе ${sourceChatId}. Направляем в ${targetChatId}`);
+                    return targetChatId;
+                }
+            } catch (error) {
+                // Игнорируем ошибки доступа к беседам, чтобы не ломать цикл
+            }
+        }
+    }
+
+    console.log(`⚠️ Подходящая беседа для маршрутизации не найдена. Будет использован дефолтный чат.`);
+    return null;
+}
+
 /**
  * Эндпоинт для уведомлений о результатах теста
  */
 app.post('/internal/notify-result', async (req, res) => {
     try {
+        console.log('📨 Получен запрос на notify-result:', JSON.stringify(req.body));
         const { nickname, ip, result, vkUserId, vkName, quizType } = req.body;
 
-        if (!VK_ADMIN_CHAT_ID) {
-            console.warn('⚠️ Получен результат теста, но VK_ADMIN_CHAT_ID не настроен');
-            return res.status(200).json({ success: true, warning: 'No admin chat configured' });
+        let targetChatId: number | null = VK_ADMIN_CHAT_ID ? parseInt(VK_ADMIN_CHAT_ID) : null;
+        let finalVkUserId: number | null = null;
+
+        if (vkUserId) {
+            finalVkUserId = parseInt(vkUserId.toString());
+            console.log(`👤 Обработка результата для пользователя ID: ${finalVkUserId}`);
+            const routedChatId = await findTargetChat(finalVkUserId);
+            if (routedChatId) {
+                targetChatId = routedChatId;
+                console.log(`➡️ Результат будет отправлен в маршрутизированную беседу: ${targetChatId}`);
+            }
+        } else {
+            console.warn('⚠️ vkUserId отсутствует в запросе notify-result. Маршрутизация по пользователю невозможна.');
+        }
+
+        if (!targetChatId) {
+            console.warn('⚠️ Получен результат теста, но VK_ADMIN_CHAT_ID не настроен и маршрутизация не нашла целевой беседы.');
+            return res.status(200).json({ success: true, warning: 'No target chat configured for notification' });
+        }
+
+        if (targetChatId === (VK_ADMIN_CHAT_ID ? parseInt(VK_ADMIN_CHAT_ID) : 0) && (!vkUserId || !finalVkUserId)) {
+            console.log(`ℹ️ Используется дефолтный чат ${targetChatId}, так как маршрутизация не сработала (vkUserId не указан или пользователь не найден в исходных беседах)`);
         }
 
         const message = messages.adminResultNotification(nickname || 'Неизвестно', ip, result, vkUserId, vkName, quizType);
 
         await vk.api.messages.send({
-            peer_id: parseInt(VK_ADMIN_CHAT_ID),
+            peer_id: targetChatId, // Используем вычисленный ID беседы (маршрутизация или дефолт)
             message: message,
             keyboard: Keyboard.builder()
                 .callbackButton({
@@ -136,7 +247,7 @@ app.post('/internal/notify-result', async (req, res) => {
             random_id: Date.now(),
         });
 
-        console.log(`🔔 Уведомление о результате отправлено в чат ${VK_ADMIN_CHAT_ID}`);
+        console.log(`🔔 Уведомление о результате отправлено в чат ${targetChatId}`);
         res.json({ success: true });
     } catch (error) {
         console.error('Ошибка при отправке уведомления админу:', error);
@@ -176,7 +287,121 @@ vk.updates.on('chat_invite_user', async (context) => {
  */
 vk.updates.on('message_new', async (context) => {
     try {
-        const messageText = context.text || '';
+        let messageText = (context.text || '').trim();
+
+        // Удаляем упоминания бота [club123|Name] из начала сообщения
+        // Обрабатываем club, public, id и возможные запятые/точки после упоминания
+        messageText = messageText.replace(/^\[(?:club|public|id)\d+\|.*?\]\s*[,.]?\s*/i, '');
+
+        // Логируем
+        if (messageText.startsWith('/')) {
+            console.log(`📩 COMMAND: "${messageText}" from ${context.senderId} in ${context.isChat ? 'CHAT ' + context.peerId : 'DM'}`);
+        } else if (!context.isChat) {
+            console.log(`📩 INCOMING: "${messageText}" from ${context.senderId}`);
+        }
+
+        // Регулярное выражение для команд /debug и /check
+        const debugRegex = /^\/(debug|check)\b/i;
+
+        // Команда отладки доступов
+        if (debugRegex.test(messageText)) {
+            console.log(`🛠️ Выполняем команду отладки для ${context.senderId}`);
+            await context.send('🔍 Начинаю диагностику доступов...');
+            const logs = await debugUserChats(context.senderId);
+            await context.send(logs);
+            return;
+        }
+
+        // --- НОВЫЕ АДМИН-КОМАНДЫ ---
+
+        // 1. Команда /dostup [ЮЗ ВК]
+        if (messageText.toLowerCase().startsWith('/dostup')) {
+            if (context.senderId !== PRIMARY_ADMIN_ID) {
+                console.warn(`⚠️ Попытка использования /dostup не админом: ${context.senderId}`);
+                await context.send('❌ У вас нет прав для использования этой команды.');
+                return;
+            }
+
+            const arg = messageText.split(/\s+/)[1];
+            if (!arg) {
+                await context.send('ℹ️ Укажите ID пользователя - /dostup [ID]');
+                return;
+            }
+
+            // Пытаемся извлечь ID из ссылки или упоминания
+            let targetId: number | null = null;
+            const idMatch = arg.match(/(?:id|@|vk\.com\/)(\d+)/) || arg.match(/^(\d+)$/);
+
+            if (idMatch) {
+                targetId = parseInt(idMatch[1]);
+            }
+
+            if (!targetId) {
+                await context.send('❌ Не удалось распознать VK ID. Введите числовой ID или прямую ссылку.');
+                return;
+            }
+
+            storage.addRemovetestAdmin(targetId);
+            await context.send(`✅ Пользователю [id${targetId}|${targetId}] выдан доступ к команде /removetest`);
+            console.log(`🔑 Основной админ выдал доступ пользователю ${targetId}`);
+            return;
+        }
+
+        // 2. Команда /removetest [IP или ЮЗ ВК]
+        if (messageText.toLowerCase().startsWith('/removetest')) {
+            const isAuthorized = context.senderId === PRIMARY_ADMIN_ID || storage.isRemovetestAdmin(context.senderId);
+
+            if (!isAuthorized) {
+                console.warn(`⚠️ Попытка использования /removetest не авторизованным пользователем: ${context.senderId}`);
+                await context.send('❌ У вас нет прав для сброса результатов.');
+                return;
+            }
+
+            const arg = messageText.split(/\s+/)[1];
+            if (!arg) {
+                await context.send('ℹ️ Укажите IP или ID пользователя - /removetest [IP/ID]');
+                return;
+            }
+
+            let success = false;
+            let targetInfo = '';
+
+            // Проверяем, IP это или ВК
+            if (ipManager.validateIpv4(arg)) {
+                targetInfo = `IP ${arg}`;
+                success = await ipManager.deleteTestResult(arg);
+            } else {
+                // Пытаемся как ВК ID
+                const idMatch = arg.match(/(?:id|@|vk\.com\/)(\d+)/) || arg.match(/^(\d+)$/);
+                if (idMatch) {
+                    const targetVkId = parseInt(idMatch[1]);
+                    targetInfo = `VK ID ${targetVkId}`;
+                    success = await ipManager.deleteTestResultByVk(targetVkId);
+
+                    // Попытка уведомить игрока
+                    if (success) {
+                        try {
+                            await vk.api.messages.send({
+                                peer_id: targetVkId,
+                                message: 'Ваш результат удален администратором, можете пройти тест ещё раз. Просто обновите страницу теста.',
+                                random_id: Date.now()
+                            });
+                        } catch (e) { }
+                    }
+                } else {
+                    await context.send('❌ Неверный формат. Введите корректный IPv4 или VK ID / Ссылку.');
+                    return;
+                }
+            }
+
+            if (success) {
+                await context.send(`✅ Результат для ${targetInfo} успешно сброшен.`);
+                console.log(`🗑️ Администратор ${context.senderId} сбросил тест для ${targetInfo}`);
+            } else {
+                await context.send(`❌ Ошибка при удалении результата для ${targetInfo}. Возможно, данных нет в базе или сервер недоступен.`);
+            }
+            return;
+        }
 
         // Команда для получения ID беседы
         if (messageText.toLowerCase() === '/thereid') {

@@ -3,6 +3,8 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import session from "express-session";
 import crypto from "crypto";
+import { leaderQuestions, watcherQuestions } from "./data/questions";
+// Removed static fs/path imports to avoid potential build conflicts in some environments
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 const SESSION_SECRET = process.env.SESSION_SECRET || "quiz-app-secret-key-change-in-production";
@@ -37,40 +39,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
     })
   );
 
-  // Check IP access
+  // Check IP access - Now allows everyone
   app.get("/api/check-access", async (req, res) => {
     const clientIp = getClientIp(req);
     const quizType = req.query.quizType as string | undefined;
 
-    const whitelistEntry = await storage.getWhitelistEntry(clientIp);
-    const isAllowed = !!whitelistEntry;
     const testResult = await storage.getTestResult(clientIp);
 
-    // Динамически проверяем членство в беседах через бота
-    let allowedTests: string[] = [];
-    if (whitelistEntry?.vkUserId) {
-      try {
-        const response = await fetch(`http://localhost:${process.env.BOT_PORT || 5001}/internal/check-membership`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ vkUserId: whitelistEntry.vkUserId })
-        });
-        const data = await response.json();
-        if (data.success && data.allowedTests) {
-          allowedTests = data.allowedTests;
-        }
-      } catch (error) {
-        console.error('Failed to check membership via bot:', error);
-        // Fallback to stored allowedTests
-        allowedTests = whitelistEntry.allowedTests || [];
-      }
-    }
-
-    // Проверяем доступ к конкретному типу теста
-    let testTypeAllowed = true;
-    if (quizType) {
-      testTypeAllowed = allowedTests.includes(quizType);
-    }
+    // Now everyone is allowed
+    const isAllowed = true;
+    const testTypeAllowed = true;
+    const allowedTests = ["admin", "watcher", "leader"];
 
     res.json({
       allowed: isAllowed,
@@ -134,23 +113,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Bot endpoint to delete test result by VK ID
+  app.delete("/api/bot/test-result-by-vk/:vkUserId", async (req, res) => {
+    try {
+      // Check authorization
+      const authHeader = req.headers['authorization'];
+      const token = authHeader?.replace('Bearer ', '');
+
+      if (!token || token !== BOT_SECRET) {
+        return res.status(401).json({ success: false, error: "Unauthorized" });
+      }
+
+      const { vkUserId } = req.params;
+      const userId = parseInt(vkUserId);
+
+      if (isNaN(userId)) {
+        return res.status(400).json({ success: false, error: "Invalid VK User ID" });
+      }
+
+      await storage.deleteTestResultsByVk(userId);
+
+      res.json({ success: true });
+      console.log(`🤖 Bot deleted test results for VK ID: ${userId}`);
+    } catch (error) {
+      console.error('Error in bot delete-test-result-by-vk endpoint:', error);
+      res.status(500).json({ success: false, error: "Internal server error" });
+    }
+  });
+
   // Submit test result
   app.post("/api/test-result", async (req, res) => {
     const clientIp = getClientIp(req);
     const { score, maxScore, timeSpent, answers, quizType } = req.body;
 
-    if (!await storage.isIpWhitelisted(clientIp)) {
-      return res.status(403).json({ error: "Access denied" });
-    }
-
-    // Find nickname and VK info for this IP
-    const entry = await storage.getWhitelistEntry(clientIp);
-
     const testResult = {
       ip: clientIp,
-      nickname: entry?.nickname,
-      vkUserId: entry?.vkUserId,
-      vkName: entry?.vkName,
       quizType,
       score,
       maxScore,
@@ -160,25 +157,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     };
 
     await storage.saveTestResult(testResult);
-
-    // Notify bot about test result
-    try {
-      await fetch(`http://localhost:${process.env.BOT_PORT || 5001}/internal/notify-result`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nickname: entry?.nickname,
-          vkUserId: entry?.vkUserId,
-          vkName: entry?.vkName,
-          ip: clientIp,
-          quizType,
-          result: { score, maxScore, timeSpent }
-        })
-      });
-    } catch (error) {
-      console.error('Failed to notify bot about test result:', error);
-      // Don't fail the request if notification fails
-    }
 
     res.json({ success: true });
   });
@@ -295,132 +273,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get leader questions
   app.get("/api/leader-questions", async (req, res) => {
     try {
-      const fs = await import('fs');
-      const path = await import('path');
-
-      const filePath = path.join(process.cwd(), '150_questions.txt');
-      const content = fs.readFileSync(filePath, 'utf-8');
-      const lines = content.split('\n');
-
-      const questions: any[] = [];
-      let currentQuestion: any = null;
-      let idCounter = 1;
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-
-        // Новый формат: "1. Какой вопрос?"
-        const questionMatch = line.match(/^(\d+)\.\s+(.+)$/);
-        if (questionMatch) {
-          // Сохраняем предыдущий вопрос если он есть
-          if (currentQuestion && currentQuestion.options.length === 4) {
-            questions.push(currentQuestion);
-          }
-
-          currentQuestion = {
-            id: idCounter++,
-            question: questionMatch[2],
-            points: 1,
-            options: [],
-            correctAnswer: 0
-          };
-          continue;
-        }
-
-        // Парсим варианты ответов: "A) Текст" или "A) Текст (верно)"
-        const optionMatch = line.match(/^([A-D])\)\s+(.+)$/);
-        if (optionMatch && currentQuestion) {
-          let optionText = optionMatch[2];
-          const isCorrect = optionText.includes('(верно)');
-
-          // Убираем "(верно)" из текста
-          optionText = optionText.replace(/\s*\(верно\)\s*$/, '').trim();
-
-          const optionIndex = currentQuestion.options.length;
-          currentQuestion.options.push(optionText);
-
-          if (isCorrect) {
-            currentQuestion.correctAnswer = optionIndex;
-          }
-        }
-      }
-
-      // Добавляем последний вопрос
-      if (currentQuestion && currentQuestion.options.length === 4) {
-        questions.push(currentQuestion);
-      }
-
-      console.log(`📚 Leader questions loaded: ${questions.length} questions`);
-      res.json(questions);
-    } catch (error) {
-      console.error('Error reading leader questions:', error);
-      res.status(500).json({ error: "Failed to load questions" });
+      console.log(`✅ Serving ${leaderQuestions.length} leader questions from internal data`);
+      res.json(leaderQuestions);
+    } catch (error: any) {
+      console.error('Error serving leader questions:', error);
+      res.status(500).json({ error: `System error: ${error.message}` });
     }
   });
 
   // Get watcher questions
   app.get("/api/watcher-questions", async (req, res) => {
     try {
-      const fs = await import('fs');
-      const path = await import('path');
-
-      const filePath = path.join(process.cwd(), '150_questions_slediashie.txt');
-      const content = fs.readFileSync(filePath, 'utf-8');
-      const lines = content.split('\n');
-
-      const questions: any[] = [];
-      let currentQuestion: any = null;
-      let idCounter = 1;
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i].trim();
-
-        // Новый формат: "1. Какой вопрос?"
-        const questionMatch = line.match(/^(\d+)\.\s+(.+)$/);
-        if (questionMatch) {
-          // Сохраняем предыдущий вопрос если он есть
-          if (currentQuestion && currentQuestion.options.length === 4) {
-            questions.push(currentQuestion);
-          }
-
-          currentQuestion = {
-            id: idCounter++,
-            question: questionMatch[2],
-            points: 1,
-            options: [],
-            correctAnswer: 0
-          };
-          continue;
-        }
-
-        // Парсим варианты ответов: "A) Текст" или "A) Текст (верно)"
-        const optionMatch = line.match(/^([A-D])\)\s+(.+)$/);
-        if (optionMatch && currentQuestion) {
-          let optionText = optionMatch[2];
-          const isCorrect = optionText.includes('(верно)');
-
-          // Убираем "(верно)" из текста
-          optionText = optionText.replace(/\s*\(верно\)\s*$/, '').trim();
-
-          const optionIndex = currentQuestion.options.length;
-          currentQuestion.options.push(optionText);
-
-          if (isCorrect) {
-            currentQuestion.correctAnswer = optionIndex;
-          }
-        }
-      }
-
-      // Добавляем последний вопрос
-      if (currentQuestion && currentQuestion.options.length === 4) {
-        questions.push(currentQuestion);
-      }
-
-      console.log(`📚 Watcher questions loaded: ${questions.length} questions`);
-      res.json(questions);
-    } catch (error) {
-      console.error('Error reading watcher questions:', error);
-      res.status(500).json({ error: "Failed to load questions" });
+      console.log(`✅ Serving ${watcherQuestions.length} watcher questions from internal data`);
+      res.json(watcherQuestions);
+    } catch (error: any) {
+      console.error('Error serving watcher questions:', error);
+      res.status(500).json({ error: `System error: ${error.message}` });
     }
   });
 

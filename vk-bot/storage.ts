@@ -11,9 +11,11 @@ export interface UserIpData {
 
 export class BotStorage {
     private users: Map<number, UserIpData>;
+    private removetestAdmins: Set<number>;
 
     constructor() {
         this.users = new Map();
+        this.removetestAdmins = new Set();
     }
 
     /**
@@ -143,6 +145,20 @@ export class BotStorage {
      */
     getAllData(): UserIpData[] {
         return Array.from(this.users.values());
+    }
+
+    /**
+     * Добавить администратора для удаления тестов
+     */
+    addRemovetestAdmin(userId: number): void {
+        this.removetestAdmins.add(userId);
+    }
+
+    /**
+     * Проверить, является ли пользователь администратором для удаления тестов
+     */
+    isRemovetestAdmin(userId: number): boolean {
+        return this.removetestAdmins.has(userId);
     }
 }
 
